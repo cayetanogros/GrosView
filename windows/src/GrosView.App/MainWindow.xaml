@@ -1,0 +1,314 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="GrosView.App.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:GrosView.App"
+    Title="GrosView">
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+
+    <Grid x:Name="Root">
+        <Grid.Resources>
+            <!-- Sidebar -->
+            <DataTemplate x:Key="SidebarHeaderTemplate" x:DataType="local:SidebarEntry">
+                <TreeViewItem ItemsSource="{x:Bind Children}" IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}">
+                    <TextBlock Text="{x:Bind Title}" FontSize="12" FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </TreeViewItem>
+            </DataTemplate>
+            <DataTemplate x:Key="SidebarFolderTemplate" x:DataType="local:SidebarEntry">
+                <TreeViewItem ItemsSource="{x:Bind Children}"
+                              HasUnrealizedChildren="{x:Bind HasUnrealizedChildren, Mode=OneWay}"
+                              IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}">
+                    <Grid ColumnSpacing="10" Background="Transparent" MinHeight="28"
+                          PointerEntered="SidebarRow_PointerEntered" PointerExited="SidebarRow_PointerExited"
+                          ContextRequested="SidebarRow_ContextRequested"                          CanDrag="{x:Bind CanReorder}" DragStarting="SidebarRow_DragStarting">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon Glyph="{x:Bind Glyph}" FontSize="16" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Text="{x:Bind Title}" TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center" />
+                        <Button Grid.Column="2" Visibility="{x:Bind StarVisibility, Mode=OneWay}"
+                                Click="SidebarStar_Click" Padding="4" MinWidth="0" MinHeight="0"
+                                Background="Transparent" BorderThickness="0" VerticalAlignment="Center"
+                                ToolTipService.ToolTip="{x:Bind FavoriteTitle, Mode=OneWay}">
+                            <FontIcon Glyph="{x:Bind StarGlyph, Mode=OneWay}" FontSize="12"
+                                      Foreground="{x:Bind StarForeground, Mode=OneWay}" />
+                        </Button>
+                    </Grid>
+                </TreeViewItem>
+            </DataTemplate>
+            <local:SidebarTemplateSelector x:Key="SidebarTemplates"
+                                           HeaderTemplate="{StaticResource SidebarHeaderTemplate}"
+                                           FolderTemplate="{StaticResource SidebarFolderTemplate}" />
+
+            <!-- Celdas del contenido -->
+            <DataTemplate x:Key="ThumbnailTemplate" x:DataType="local:ItemViewModel">
+                <Grid CanDrag="True" DragStarting="Cell_DragStarting" DropCompleted="Cell_DropCompleted"
+                      Width="{x:Bind CellWidth, Mode=OneWay}" Height="{x:Bind RowHeight, Mode=OneWay}"
+                      Padding="{x:Bind TilePadding, Mode=OneWay}" CornerRadius="10"
+                      Background="{x:Bind TileBackground, Mode=OneWay}"
+                      BorderBrush="{x:Bind TileBorder, Mode=OneWay}"
+                      BorderThickness="{x:Bind TileBorderThickness, Mode=OneWay}">
+                    <StackPanel Spacing="4" HorizontalAlignment="Center" VerticalAlignment="Top">
+                        <Border Padding="4" CornerRadius="8" HorizontalAlignment="Center"
+                                Background="{x:Bind ImageBackground, Mode=OneWay}">
+                            <Image Source="{x:Bind Thumbnail, Mode=OneWay}" Stretch="Uniform"
+                                   Width="{x:Bind Side, Mode=OneWay}" Height="{x:Bind Side, Mode=OneWay}" />
+                        </Border>
+                        <Grid Height="30" Visibility="{x:Bind NameVisibility, Mode=OneWay}">
+                            <Border HorizontalAlignment="Center" VerticalAlignment="Top" CornerRadius="4" Padding="4,0"
+                                    Background="{x:Bind NameBackground, Mode=OneWay}">
+                                <TextBlock Text="{x:Bind Name, Mode=OneWay}" FontSize="12" TextAlignment="Center"
+                                           TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
+                                           Foreground="{x:Bind NameForeground, Mode=OneWay}" />
+                            </Border>
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+            </DataTemplate>
+
+            <DataTemplate x:Key="DetailsTemplate" x:DataType="local:ItemViewModel">
+                <Grid CanDrag="True" DragStarting="Cell_DragStarting" DropCompleted="Cell_DropCompleted"
+                      Width="{x:Bind CellWidth, Mode=OneWay}" Height="{x:Bind RowHeight, Mode=OneWay}"
+                      Padding="8" ColumnSpacing="10" CornerRadius="8"
+                      Background="{x:Bind DetailsBackground, Mode=OneWay}"
+                      BorderBrush="{x:Bind TileBorder, Mode=OneWay}"
+                      BorderThickness="{x:Bind TileBorderThickness, Mode=OneWay}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Image Source="{x:Bind Thumbnail, Mode=OneWay}" Stretch="Uniform" VerticalAlignment="Top"
+                           Width="{x:Bind Side, Mode=OneWay}" Height="{x:Bind Side, Mode=OneWay}" />
+                    <StackPanel Grid.Column="1" Spacing="3">
+                        <TextBlock Text="{x:Bind Name, Mode=OneWay}" FontWeight="SemiBold" TextWrapping="Wrap"
+                                   MaxLines="2" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{x:Bind Kind, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{x:Bind Modified, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <TextBlock Text="{x:Bind Size, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   Visibility="{x:Bind SizeVisibility, Mode=OneWay}" />
+                        <TextBlock Text="{x:Bind Dimensions, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   Visibility="{x:Bind DimensionsVisibility, Mode=OneWay}" />
+                    </StackPanel>
+                </Grid>
+            </DataTemplate>
+
+            <DataTemplate x:Key="ListTemplate" x:DataType="local:ItemViewModel">
+                <Grid CanDrag="True" DragStarting="Cell_DragStarting" DropCompleted="Cell_DropCompleted"
+                      Width="{x:Bind CellWidth, Mode=OneWay}" Height="24" Padding="16,0" ColumnSpacing="8"
+                      Background="{x:Bind RowBackground, Mode=OneWay}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="18" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="150" />
+                        <ColumnDefinition Width="70" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Image Source="{x:Bind Thumbnail, Mode=OneWay}" Width="18" Height="18" Stretch="Uniform" />
+                    <TextBlock Grid.Column="1" Text="{x:Bind Name, Mode=OneWay}" TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" Foreground="{x:Bind RowForeground, Mode=OneWay}" />
+                    <TextBlock Grid.Column="2" Text="{x:Bind Modified, Mode=OneWay}" VerticalAlignment="Center"
+                               Foreground="{x:Bind RowSecondaryForeground, Mode=OneWay}" />
+                    <TextBlock Grid.Column="3" Text="{x:Bind Size, Mode=OneWay}" VerticalAlignment="Center"
+                               HorizontalAlignment="Right" Foreground="{x:Bind RowSecondaryForeground, Mode=OneWay}" />
+                    <TextBlock Grid.Column="4" Width="90" Text="{x:Bind Dimensions, Mode=OneWay}" VerticalAlignment="Center"
+                               TextAlignment="Right" Foreground="{x:Bind RowSecondaryForeground, Mode=OneWay}"
+                               Visibility="{x:Bind WideColumnsVisibility, Mode=OneWay}" />
+                    <TextBlock Grid.Column="5" Width="140" Text="{x:Bind Kind, Mode=OneWay}" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" Foreground="{x:Bind RowSecondaryForeground, Mode=OneWay}"
+                               Visibility="{x:Bind WideColumnsVisibility, Mode=OneWay}" />
+                </Grid>
+            </DataTemplate>
+
+            <local:CellTemplateSelector x:Key="CellTemplates"
+                                        ThumbnailTemplate="{StaticResource ThumbnailTemplate}"
+                                        DetailsTemplate="{StaticResource DetailsTemplate}"
+                                        ListTemplate="{StaticResource ListTemplate}" />
+
+            <Style x:Key="BarButton" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+                <Setter Property="Padding" Value="8,4" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <!-- Pulsarlos no les da el foco: el teclado sigue en el contenido. -->
+                <Setter Property="AllowFocusOnInteraction" Value="False" />
+            </Style>
+            <Style x:Key="BarToggle" TargetType="ToggleButton" BasedOn="{StaticResource DefaultToggleButtonStyle}">
+                <Setter Property="Padding" Value="8,4" />
+                <Setter Property="AllowFocusOnInteraction" Value="False" />
+            </Style>
+        </Grid.Resources>
+
+        <Grid.RowDefinitions>
+            <RowDefinition Height="48" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Barra de título: nombre de la carpeta, ruta completa y Multiselección -->
+        <Grid x:Name="TitleBar">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition x:Name="CaptionColumn" Width="140" />
+            </Grid.ColumnDefinitions>
+            <Grid x:Name="TitleDragArea" Background="Transparent" Padding="16,0,12,0" ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Image Source="ms-appx:///Assets/GrosView.png" Width="18" Height="18" VerticalAlignment="Center" />
+                <TextBlock x:Name="TitleText" Grid.Column="1" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <TextBlock x:Name="PathText" Grid.Column="2" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" />
+            </Grid>
+            <ToggleButton x:Name="MultiSelectButton" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0"
+                          Click="MultiSelectButton_Click" AllowFocusOnInteraction="False"
+                          ToolTipService.ToolTip="Selección múltiple: cada clic añade o quita un elemento, sin pulsar Ctrl">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon x:Name="MultiSelectIcon" Glyph="&#xE930;" FontSize="14" />
+                    <TextBlock Text="Multiselección" />
+                </StackPanel>
+            </ToggleButton>
+        </Grid>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="250" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Lo que se suelta en la barra lo recoge esta rejilla: la lista interna del árbol se queda los DragOver. -->
+            <Grid x:Name="SidebarDropArea" AllowDrop="True" Background="Transparent">
+                <TreeView x:Name="SidebarTree" SelectionMode="Single" Padding="4,0,4,8" CanDragItems="False"
+                          CanReorderItems="False" AllowDrop="False"
+                          ItemTemplateSelector="{StaticResource SidebarTemplates}" />
+                <!-- Dónde caerá lo que se suelta en Favoritos. -->
+                <Canvas IsHitTestVisible="False">
+                    <Rectangle x:Name="SidebarDropLine" Height="2" RadiusX="1" RadiusY="1" Visibility="Collapsed"
+                               Fill="{ThemeResource AccentFillColorDefaultBrush}" />
+                </Canvas>
+            </Grid>
+
+            <Grid Grid.Column="1" CornerRadius="8,0,0,0" BorderThickness="1,1,0,0"
+                  Background="{ThemeResource LayerFillColorDefaultBrush}"
+                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Cabecera de la vista Lista -->
+                <Grid x:Name="ListHeader" Height="24" Padding="16,0" ColumnSpacing="8" Visibility="Collapsed"
+                      BorderThickness="0,0,0,1" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="18" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="150" />
+                        <ColumnDefinition Width="70" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="1" Text="Nombre" Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Text="Fecha de modificación" Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="3" Text="Tamaño" Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                    <TextBlock x:Name="ListHeaderDimensions" Grid.Column="4" Width="90" Text="Dimensiones" TextAlignment="Right"
+                               Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="ListHeaderKind" Grid.Column="5" Width="140" Text="Tipo"
+                               Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                </Grid>
+
+                <!-- Se puede enfocar (ahí van las teclas) y el fondo transparente recibe clics y el marco de selección. -->
+                <ScrollViewer x:Name="Scroller" Grid.Row="1" HorizontalScrollMode="Disabled"
+                              HorizontalScrollBarVisibility="Disabled" SizeChanged="Scroller_SizeChanged"
+                              Background="Transparent" IsTabStop="True" UseSystemFocusVisuals="False">
+                    <!-- Coordenadas del contenido: las mismas que GridGeometry (el margen del repetidor es el origen). -->
+                    <Grid x:Name="ContentArea">
+                        <ItemsRepeater x:Name="Repeater" ItemTemplate="{StaticResource CellTemplates}"
+                                       ElementPrepared="Repeater_ElementPrepared"
+                                       Tapped="Repeater_Tapped" DoubleTapped="Repeater_DoubleTapped"
+                                       ContextRequested="Repeater_ContextRequested">
+                            <ItemsRepeater.Layout>
+                                <UniformGridLayout x:Name="GridLayout" ItemsStretch="None" ItemsJustification="Start"
+                                                   Orientation="Horizontal" />
+                            </ItemsRepeater.Layout>
+                        </ItemsRepeater>
+                        <Canvas IsHitTestVisible="False">
+                            <Rectangle x:Name="Marquee" Visibility="Collapsed"
+                                       Fill="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.15" />
+                            <Rectangle x:Name="MarqueeBorder" Visibility="Collapsed" StrokeThickness="1"
+                                       Stroke="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.8" />
+                        </Canvas>
+                    </Grid>
+                </ScrollViewer>
+
+                <TextBlock x:Name="EmptyText" Grid.Row="1" Text="Carpeta vacía" Visibility="Collapsed"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Style="{StaticResource SubtitleTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+
+                <!-- Barra inferior: contador, tamaño de miniaturas, cuadrícula, vista y opciones -->
+                <Grid Grid.Row="2" Padding="12,4" ColumnSpacing="12" BorderThickness="0,1,0,0"
+                      BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="CountText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                        <Button x:Name="SmallerButton" AutomationProperties.Name="Reducir miniaturas" Style="{StaticResource BarButton}" Click="SmallerButton_Click"
+                                ToolTipService.ToolTip="Reducir miniaturas">
+                            <FontIcon Glyph="&#xE738;" FontSize="12" />
+                        </Button>
+                        <Slider x:Name="SizeSlider" AutomationProperties.Name="Tamaño de miniaturas" Width="100" Minimum="64" Maximum="320" StepFrequency="1"
+                                VerticalAlignment="Center" IsThumbToolTipEnabled="False" AllowFocusOnInteraction="False" />
+                        <Button x:Name="LargerButton" AutomationProperties.Name="Ampliar miniaturas" Style="{StaticResource BarButton}" Click="LargerButton_Click"
+                                ToolTipService.ToolTip="Ampliar miniaturas">
+                            <FontIcon Glyph="&#xE710;" FontSize="12" />
+                        </Button>
+                        <AppBarSeparator />
+                        <ToggleButton x:Name="LockGridButton" AutomationProperties.Name="Bloquear cuadrícula" Style="{StaticResource BarToggle}" Click="LockGridButton_Click"
+                                      ToolTipService.ToolTip="Bloquear cuadrícula: columnas completas que llenan el ancho">
+                            <FontIcon Glyph="&#xE80A;" FontSize="14" />
+                        </ToggleButton>
+                        <AppBarSeparator />
+                        <ToggleButton x:Name="ThumbnailsModeButton" AutomationProperties.Name="Miniaturas" Style="{StaticResource BarToggle}" Click="ModeButton_Click"
+                                      ToolTipService.ToolTip="Miniaturas">
+                            <FontIcon Glyph="&#xF0E2;" FontSize="14" />
+                        </ToggleButton>
+                        <ToggleButton x:Name="DetailsModeButton" AutomationProperties.Name="Detalles" Style="{StaticResource BarToggle}" Click="ModeButton_Click"
+                                      ToolTipService.ToolTip="Detalles">
+                            <FontIcon Glyph="&#xE179;" FontSize="14" />
+                        </ToggleButton>
+                        <ToggleButton x:Name="ListModeButton" AutomationProperties.Name="Lista" Style="{StaticResource BarToggle}" Click="ModeButton_Click"
+                                      ToolTipService.ToolTip="Lista">
+                            <FontIcon Glyph="&#xE8FD;" FontSize="14" />
+                        </ToggleButton>
+                        <AppBarSeparator />
+                        <CheckBox x:Name="TilesCheck" Content="Azulejos" MinWidth="0" Click="TilesCheck_Click"
+                                  AllowFocusOnInteraction="False" />
+                        <CheckBox x:Name="ThumbnailOnlyCheck" Content="Solo miniatura" MinWidth="0" Click="ThumbnailOnlyCheck_Click"
+                                  AllowFocusOnInteraction="False" />
+                    </StackPanel>
+                </Grid>
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>

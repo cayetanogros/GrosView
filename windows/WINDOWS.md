@@ -15,7 +15,7 @@ Primer mensaje para Claude en Windows:
 | --- | --- |
 | Tecnología | App nativa de Windows: C# + WinUI 3 (Windows App SDK) sobre .NET 8. La app de Mac sigue en Swift, sin cambios. |
 | Instalador | `GrosView-Setup.exe` clásico con Inno Setup 6: acceso en el menú Inicio, desinstalador, sin certificado de firma. |
-| Traslado | Se copia la carpeta Grosview entera, sin git. La app de Windows se crea dentro de `windows/`. |
+| Código y compilación | Repositorio público github.com/cayetanogros/GrosView. GitHub Actions compila y prueba la app y genera `GrosView-Setup.exe` en cada cambio de `windows/` (`.github/workflows/windows.yml`). |
 | Idioma de la interfaz | Español, igual que en Mac. |
 
 Sin certificado de firma, Windows SmartScreen avisará la primera vez ("Windows protegió su PC" > "Más

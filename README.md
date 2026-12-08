@@ -1,0 +1,129 @@
+<p align="center">
+  <img src="docs/logo.png" width="128" alt="Logo de GrosView">
+</p>
+
+<h1 align="center">GrosView</h1>
+
+<p align="center">
+  Revisa y criba tus fotos y vídeos a toda velocidad, sin salir del teclado.<br>
+  Para macOS y Windows.
+</p>
+
+<p align="center">
+  <a href="https://github.com/cayetanogros/GrosView/releases/latest"><b>Descargar</b></a> ·
+  <a href="docs/GrosView-presentacion.mp4">Vídeo de presentación</a> ·
+  <a href="#atajos-de-teclado">Atajos</a> ·
+  <a href="#compilar">Compilar</a>
+</p>
+
+<p align="center">
+  <a href="docs/GrosView-presentacion.mp4">
+    <img src="docs/grosview.gif" width="720" alt="Vídeo de presentación de GrosView">
+  </a>
+  <br>
+  <sub>Haz clic para ver el vídeo completo, con sonido (29 s).</sub>
+</p>
+
+## Qué es
+
+GrosView es un explorador de archivos pensado para material visual. Navegas por tus carpetas, ves las
+fotos y los vídeos como miniaturas, los revisas a pantalla completa y te quedas con los buenos, todo con
+unas pocas teclas y sin abrir otras aplicaciones.
+
+- **Carpetas a un clic.** Sidebar en árbol con Favoritos editables (la estrella al pasar el ratón añade
+  o quita) y las nubes: Dropbox, Google Drive, iCloud Drive u OneDrive, además de los discos.
+- **Mosaico a tu medida.** Tamaño de miniaturas, vistas de miniaturas, detalles y lista, cuadrícula
+  bloqueada, azulejos y modo "solo miniatura".
+- **Pantalla completa.** Espacio para ver la foto o el vídeo; las flechas pasan al siguiente.
+- **Criba sin miedo.** Retroceso (o Supr en Windows) manda a la papelera al instante, tan rápido como
+  pulses; nunca se borra nada para siempre y Cmd/Ctrl+Z lo devuelve todo a su sitio.
+- **Selección múltiple.** Cmd/Ctrl+clic, Shift para rangos, marco de selección y botón "Multiselección"
+  para elegir con el ratón sin pulsar teclas.
+- **Recorte en la propia app.** Doble clic en una imagen, ajusta el marco e Intro. Conserva el formato y
+  los metadatos, deja derechas las fotos giradas del móvil y se deshace con Cmd/Ctrl+Z.
+
+<table>
+  <tr>
+    <td><img src="docs/capturas/mosaico.jpg" alt="Mosaico de miniaturas"></td>
+    <td><img src="docs/capturas/seleccion.jpg" alt="Selección con el marco"></td>
+    <td><img src="docs/capturas/recorte.jpg" alt="Recorte dentro de la app"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Mosaico</sub></td>
+    <td align="center"><sub>Selección con el marco</sub></td>
+    <td align="center"><sub>Recorte</sub></td>
+  </tr>
+</table>
+
+## Descargar e instalar
+
+Las versiones están en [Releases](https://github.com/cayetanogros/GrosView/releases/latest).
+
+| Sistema | Archivo | Instalación |
+| --- | --- | --- |
+| macOS 14 o posterior | `GrosView-<versión>.dmg` | Abre el .dmg y arrastra GrosView a Aplicaciones. La app no está verificada por Apple: la primera vez, ve a Ajustes del Sistema > Privacidad y seguridad > "Abrir igualmente". |
+| Windows 10 (1809) o 11, 64 bits | `GrosView-Setup.exe` | Doble clic y sigue el asistente; no pide permisos de administrador. SmartScreen avisa la primera vez: "Más información" > "Ejecutar de todas formas". |
+
+## Atajos de teclado
+
+| Acción | macOS | Windows |
+| --- | --- | --- |
+| Moverse | Flechas | Flechas |
+| Ampliar la selección | Shift+flechas / Shift+clic | Shift+flechas / Shift+clic |
+| Añadir o quitar uno | Cmd+clic | Ctrl+clic |
+| Seleccionar todo | Cmd+A | Ctrl+A |
+| Abrir | Intro / doble clic | Intro / doble clic |
+| Carpeta superior | Cmd+Flecha arriba | Alt+Flecha arriba |
+| Pantalla completa | Espacio | Espacio |
+| Cerrar el visor | Espacio / Esc | Espacio / Esc |
+| Mandar a la papelera | Retroceso | Supr o Retroceso |
+| Deshacer | Cmd+Z | Ctrl+Z |
+| Recortar | C / doble clic | C / doble clic |
+| Añadir a Favoritos | Ctrl+Cmd+T | Ctrl+Shift+T |
+| Cambiar de panel | Tab | Tab |
+
+## Compilar
+
+[![Windows](https://github.com/cayetanogros/GrosView/actions/workflows/windows.yml/badge.svg)](https://github.com/cayetanogros/GrosView/actions/workflows/windows.yml)
+
+### macOS (`mac/`)
+
+Swift 6.3 con las Command Line Tools de Xcode; no hace falta Xcode.
+
+```sh
+cd mac
+./test.sh        # tests
+./build-app.sh   # build/GrosView.app
+./make-dmg.sh    # build/GrosView-<versión>.dmg
+```
+
+`./setup-signing.sh` (una sola vez) crea un certificado local para que macOS conserve los permisos de la
+app entre compilaciones.
+
+### Windows (`windows/`)
+
+C# con WinUI 3 sobre .NET 8. Requiere Visual Studio 2022 con "Desarrollo de aplicaciones WinUI" e
+Inno Setup 6.
+
+```powershell
+cd windows
+dotnet test GrosView.sln -p:Platform=x64   # tests
+.\build.ps1                                # dist\GrosView-Setup.exe
+```
+
+No hace falta un PC con Windows para obtener el instalador: GitHub Actions lo compila en cada cambio de
+`windows/` y lo deja para descargar en la pestaña [Actions](https://github.com/cayetanogros/GrosView/actions/workflows/windows.yml).
+
+## Estructura
+
+```
+mac/       App de macOS (SwiftUI): código, tests y scripts de compilación
+windows/   App de Windows (WinUI 3): solución, tests, instalador y su especificación (WINDOWS.md)
+docs/      Logo, vídeo de presentación y capturas de esta página
+logo.jpeg  Logo original, del que salen los iconos de las dos apps
+```
+
+## Créditos
+
+Las fotos de la demostración son de dominio público (CC0), de [Openverse](https://openverse.org)
+(StockSnap y Wikimedia Commons). La música del vídeo es del catálogo de HeyGen.

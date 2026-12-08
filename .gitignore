@@ -11,21 +11,11 @@ windows/**/obj/
 windows/**/.vs/
 windows/**/publish/
 windows/**/Output/
+windows/dist/
 *.user
 
-# Video: heavy files and third-party media kept on the Mac only
-# (licensed music and sound effects, the Barlow font files, the demo recording, renders, caches)
-video/assets/footage/
-video/assets/music/
-video/assets/sfx/
-video/assets/fonts/
-video/musica-opciones/
-video/boards/stills/
-video/renders/
-video/.media/
-video/.hyperframes/
-video/.thumbnails/
-video/node_modules/
-video/.transcode-cache/
-video/.waveform-cache/
-video/.cache/
+# Windows: test screenshots taken on the PC (they show the PC's user name and drives)
+/windows/*.png
+
+# Video: the presentation video project lives only on the Mac (the finished video is in docs/)
+video/

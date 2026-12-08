@@ -1,0 +1,51 @@
+# Builds and tests the Windows app, then packages GrosView-Setup.exe with Inno Setup.
+# Every run keeps the installer as a downloadable artifact; a published release also gets it attached.
+name: Windows
+
+on:
+  push:
+    branches: [main]
+    paths: ["windows/**", "logo.jpeg", ".github/workflows/windows.yml"]
+  pull_request:
+    paths: ["windows/**"]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write # attach the installer to a release
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Tests
+        run: dotnet test GrosView.sln -c Release -p:Platform=x64
+
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Build installer
+        run: ./build.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GrosView-Setup
+          path: windows/dist/GrosView-Setup.exe
+          if-no-files-found: error
+
+      - name: Attach installer to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" dist/GrosView-Setup.exe --clobber
