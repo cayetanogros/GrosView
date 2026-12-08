@@ -1,0 +1,39 @@
+<template>
+  <style>
+    @font-face { font-family: "Barlow"; font-weight: 500; src: url("assets/fonts/Barlow-500.woff2") format("woff2"); }
+    @font-face { font-family: "Barlow"; font-weight: 700; src: url("assets/fonts/Barlow-700.woff2") format("woff2"); }
+    @font-face { font-family: "Barlow"; font-weight: 900; src: url("assets/fonts/Barlow-900.woff2") format("woff2"); }
+    #root { position: absolute; inset: 0; font-family: "Barlow", sans-serif; color: #fff; }
+    .card { position: absolute; overflow: hidden; border-radius: 18px;
+            border: 1px solid rgba(255,255,255,0.18); box-shadow: 0 28px 70px rgba(6,40,44,0.35); background: #1d1d1d; }
+    .cam { position: absolute; inset: 0; transform-origin: 0 0; }
+    .cam video { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .numbox { position: absolute; left: 96px; top: 70px; height: 260px; overflow: hidden; }
+    .num { font-weight: 900; font-size: 300px; line-height: 0.85; letter-spacing: -0.04em; color: #0B3A3E; }
+    .title { position: absolute; left: 96px; top: 420px; width: 560px; font-weight: 900; font-size: 112px;
+             line-height: 0.92; letter-spacing: -0.03em; text-shadow: 0 2px 18px rgba(8,50,54,0.28); }
+    .keys { position: absolute; left: 96px; top: 690px; display: flex; gap: 14px; }
+    .key { font-family: "IBM Plex Mono", monospace; font-weight: 500; font-size: 30px; letter-spacing: 0.14em;
+           text-transform: uppercase; color: #0B3A3E; background: #fff; border-radius: 10px; padding: 14px 26px; }
+    .w, .l { display: inline-block; }
+  </style>
+  <div id="root" data-composition-id="paso-5" data-width="1920" data-height="1080">
+    <div class="numbox"><div id="paso-5-num" class="num clip" data-start="0" data-duration="3.755">5</div></div>
+    <h2 id="paso-5-title" class="title clip" data-start="0" data-duration="3.755"><span class="w">Recorta</span> <span class="w">aquí</span> <span class="w">mismo</span></h2>
+    <div id="paso-5-keys" class="keys clip" data-start="0" data-duration="3.755"><span class="key">doble clic</span></div>
+    <div id="paso-5-card" class="card" style="left:700px;top:182px;width:1140px;height:715px">
+      <div id="paso-5-cam" class="cam">
+        <video id="paso-5-video" class="clip" data-start="0" data-duration="3.755" data-media-start="29.27"
+               data-playback-rate="1.3" src="assets/footage/demo.mp4" muted playsinline></video>
+      </div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#paso-5-num", { yPercent: 100 }, { yPercent: 0, duration: 0.32, ease: "expo.out" }, 0.02);
+    tl.fromTo("#paso-5-title", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.18, ease: "power2.out" }, 0.12);
+    tl.fromTo("#paso-5-keys .key", { scale: 0.7, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.28, stagger: 0.08, ease: "back.out(1.4)" }, 0.5);
+    tl.to("#paso-5-num, #paso-5-title, #paso-5-keys", { opacity: 0, filter: "blur(8px)", duration: 0.15, ease: "power2.in" }, 3.575);
+    window.__timelines["paso-5"] = tl;
+  </script>
+</template>

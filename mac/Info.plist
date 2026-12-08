@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>es</string>
+	<key>CFBundleExecutable</key>
+	<string>GrosView</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.grosview.GrosView</string>
+	<key>CFBundleName</key>
+	<string>GrosView</string>
+	<key>CFBundleDisplayName</key>
+	<string>GrosView</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.photography</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>GrosView muestra y organiza los archivos de tu Escritorio.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>GrosView muestra y organiza los archivos de Documentos.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>GrosView muestra y organiza los archivos de Descargas.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>GrosView muestra y organiza los archivos de discos externos.</string>
+	<key>NSFileProviderDomainUsageDescription</key>
+	<string>GrosView muestra y organiza los archivos de tus carpetas en la nube (Dropbox, Google Drive...).</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>GrosView muestra y organiza los archivos de discos de red.</string>
+</dict>
+</plist>
