@@ -501,7 +501,7 @@ private struct Tile: View {
 
 /// Date, size and kind, read from resource values the folder listing already prefetched.
 struct FileInfo {
-    static let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey, .localizedTypeDescriptionKey]
+    nonisolated static let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey, .localizedTypeDescriptionKey]
 
     let modified: String
     let size: String

@@ -6,7 +6,7 @@ import SwiftUI
 struct PermissionsView: View {
     let onDone: () -> Void
 
-    @State private var locations = Permissions.protectedLocations()
+    @State private var locations: [Permissions.Location] = []
     @State private var fullDiskAccess = Permissions.hasFullDiskAccess
     @State private var requesting = false
     @State private var dragHelper = DragToSettingsPanel()
@@ -78,6 +78,9 @@ struct PermissionsView: View {
         .padding(24)
         .frame(width: 560)
         .task {
+            locations = await Permissions.protectedURLs().map { Permissions.Location(url: $0) }
+        }
+        .task {
             // Full Disk Access is switched on in System Settings: follow it while the sheet is open.
             while !Task.isCancelled {
                 fullDiskAccess = Permissions.hasFullDiskAccess
@@ -134,11 +137,12 @@ enum Permissions {
 
     /// Folders macOS asks about: Desktop, Documents, Downloads, iCloud Drive,
     /// cloud storage providers (Dropbox, Google Drive...) and mounted external or network volumes.
-    static func protectedLocations() -> [Location] {
+    /// Off the main thread: listing cloud folders and network disks can block.
+    @concurrent
+    static func protectedURLs() async -> [URL] {
         let userFolders = [FileManager.SearchPathDirectory.desktopDirectory, .documentDirectory, .downloadsDirectory]
             .compactMap { FileManager.default.urls(for: $0, in: .userDomainMask).first }
-        let urls = userFolders + Locations.cloud() + Locations.volumes().filter { $0.path != "/" }
-        return urls.map { Location(url: $0) }
+        return userFolders + Locations.cloud() + Locations.volumes().filter { $0.path != "/" }
     }
 
     /// Reading the folder triggers the macOS prompt if it was never answered.

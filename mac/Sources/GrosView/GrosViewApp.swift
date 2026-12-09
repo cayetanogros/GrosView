@@ -10,9 +10,8 @@ struct GrosViewApp: App {
         let browser = Browser()
         #if DEMO
         Demo.start(browser)
-        #else
-        browser.open(FileManager.default.homeDirectoryForCurrentUser)
         #endif
+        // The home folder is opened by ContentView once the window is up (see openInBackground).
         KeyboardControl.install(on: browser)
         _browser = State(initialValue: browser)
     }
@@ -42,6 +41,11 @@ struct GrosViewApp: App {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Bring the window to the front: launched from Finder over another app it could open behind it.
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.activate()
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 
@@ -84,9 +88,17 @@ struct ContentView: View {
         .sheet(isPresented: Binding(get: { !permissionsReviewed }, set: { permissionsReviewed = !$0 })) {
             PermissionsView { permissionsReviewed = true }
         }
+        // Home folder, listed once the window is up so a slow listing can't keep it from showing.
+        .task {
+            #if !DEMO
+            if browser.folder == nil {
+                await browser.openInBackground(FileManager.default.homeDirectoryForCurrentUser)
+            }
+            #endif
+        }
         // Back from another app (e.g. after editing an image in Preview): pick up its changes.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            browser.refresh()
+            Task { await browser.refreshInBackground() }
         }
     }
 

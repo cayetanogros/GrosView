@@ -4,7 +4,7 @@ import SwiftUI
 /// shortcut list only. Changes to files and folders on disk happen in the grid.
 struct SidebarView: View {
     let browser: Browser
-    @State private var places = Self.places()
+    @State private var places: [URL] = []
     /// The one highlighted row; the same folder can be on screen in several rows.
     @State private var selectedRow: SidebarRowID?
 
@@ -38,17 +38,13 @@ struct SidebarView: View {
                 )
             }
         }
+        .task { places = await Locations.places() }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { _ in
-            places = Self.places()
+            Task { places = await Locations.places() }
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) { _ in
-            places = Self.places()
+            Task { places = await Locations.places() }
         }
-    }
-
-    /// Cloud storage first, then disks, like Finder.
-    private static func places() -> [URL] {
-        Locations.cloud() + Locations.volumes()
     }
 
     private var selection: Binding<SidebarRowID?> {

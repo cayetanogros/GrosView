@@ -3,7 +3,7 @@ import AppKit
 /// Well-known places: cloud storage, volumes, and how to name and draw them.
 enum Locations {
     /// iCloud Drive plus every File Provider folder (Dropbox, Google Drive, OneDrive...).
-    static func cloud() -> [URL] {
+    nonisolated static func cloud() -> [URL] {
         let fileManager = FileManager.default
         let home = fileManager.homeDirectoryForCurrentUser
         var urls: [URL] = []
@@ -17,8 +17,15 @@ enum Locations {
         return urls
     }
 
-    static func volumes() -> [URL] {
+    nonisolated static func volumes() -> [URL] {
         FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: .skipHiddenVolumes) ?? []
+    }
+
+    /// Cloud storage first, then disks, like Finder. Off the main thread: listing cloud
+    /// folders and network disks can block.
+    @concurrent
+    static func places() async -> [URL] {
+        cloud() + volumes()
     }
 
     /// Finder-style name. Cloud folders are named "<Provider>-<account>" on disk,

@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 /// Error domain and code only: file names stay out of the system log.
 nonisolated private let logger = Logger(subsystem: "com.grosview.GrosView", category: "browser")
 
-struct FileItem: Identifiable, Hashable {
+nonisolated struct FileItem: Identifiable, Hashable, Sendable {
     let url: URL
     let isFolder: Bool
     /// Symbolic link (e.g. ~/Dropbox -> ~/Library/CloudStorage/Dropbox). `isFolder` describes the target.
@@ -92,11 +92,33 @@ final class Browser {
 
     func open(_ url: URL) {
         do {
-            items = try Self.contents(of: url)
+            let contents = try Self.contents(of: url)
+            show(url, contents)
         } catch {
             fail(error)
-            return
         }
+    }
+
+    /// Like `open`, but lists the folder off the main thread. Used at launch: a listing can
+    /// block for a long time (links into cloud folders, privacy prompts, sleeping disks),
+    /// and the window has to appear first.
+    func openInBackground(_ url: URL) async {
+        do {
+            let contents = try await Self.readContents(of: url)
+            show(url, contents)
+        } catch {
+            fail(error)
+        }
+    }
+
+    /// Like `refresh`, but lists the folder off the main thread (back from another app).
+    func refreshInBackground() async {
+        guard let folder, let fresh = try? await Self.readContents(of: folder), folder == self.folder else { return }
+        apply(fresh)
+    }
+
+    private func show(_ url: URL, _ contents: [FileItem]) {
+        items = contents
         folder = url
         isViewing = false
         isCropping = false
@@ -106,7 +128,13 @@ final class Browser {
     /// Re-reads the current folder to pick up changes made in other apps (an image edited
     /// in Preview, files added or removed), keeping the selection on the items still there.
     func refresh() {
-        guard let folder, let fresh = try? Self.contents(of: folder), fresh != items else { return }
+        guard let folder, let fresh = try? Self.contents(of: folder) else { return }
+        apply(fresh)
+    }
+
+    /// Swaps in a new listing of the current folder, keeping the selection on the items still there.
+    private func apply(_ fresh: [FileItem]) {
+        guard fresh != items else { return }
         let focusedID = selectedItem?.id
         items = fresh
         selection.formIntersection(fresh.map(\.id))
@@ -616,7 +644,12 @@ final class Browser {
 
     /// Visible items of a folder: subfolders first, then files, in Finder name order.
     /// Packages (.app, .photoslibrary...) count as files; links to folders count as folders.
-    static func contents(of folder: URL) throws -> [FileItem] {
+    @concurrent
+    private static func readContents(of folder: URL) async throws -> [FileItem] {
+        try contents(of: folder)
+    }
+
+    nonisolated static func contents(of folder: URL) throws -> [FileItem] {
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey, .contentModificationDateKey]
         // Also prefetched for the details and list views (see FileInfo).
         let prefetch = Array(keys.union(FileInfo.keys))
