@@ -1,6 +1,7 @@
 import ImageIO
 import QuickLookThumbnailing
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Files and folders of the current folder, as thumbnails, details or a list.
 /// Every change to files on disk starts here.
