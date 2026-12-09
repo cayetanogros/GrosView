@@ -52,7 +52,7 @@ struct SidebarView: View {
             get: { selectedRow },
             set: { row in
                 selectedRow = row
-                if let row, row.path != browser.folder?.path { browser.open(URL(filePath: row.path)) }
+                if let row, row.path != browser.folder?.path { browser.go(to: URL(filePath: row.path)) }
             }
         )
     }

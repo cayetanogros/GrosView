@@ -75,6 +75,10 @@ final class Browser {
     #endif
     /// Trash moves run one after another in the background; each new one waits for this.
     private var trashQueue: Task<Void, Never>?
+    /// Folder listing started from the UI; a newer one cancels it. Kept so tests can wait for it.
+    private var navigation: Task<Void, Never>?
+    /// Sidebar subfolder listings still running.
+    private var expansions: [Task<Void, Never>] = []
     private var pendingTrashes = 0
 
     init(favorites: Favorites = Favorites()) {
@@ -108,6 +112,35 @@ final class Browser {
             show(url, contents)
         } catch {
             fail(error)
+        }
+    }
+
+    /// Opens a folder from the UI. The listing runs off the main thread, so a slow folder
+    /// (cloud files, network disks) never freezes the window; a newer request replaces it.
+    /// `selecting` is the path of the item to select once it is listed.
+    func go(to url: URL, selecting path: String? = nil) {
+        navigation?.cancel()
+        navigation = Task {
+            let contents: [FileItem]
+            do {
+                contents = try await Self.readContents(of: url)
+            } catch {
+                if !Task.isCancelled { fail(error) }
+                return
+            }
+            guard !Task.isCancelled else { return }
+            show(url, contents)
+            if let path, let index = items.firstIndex(where: { $0.id == path }) { select(index) }
+        }
+    }
+
+    /// Waits for the folder and sidebar listings started from the UI (tests).
+    func finishLoading() async {
+        await navigation?.value
+        while !expansions.isEmpty {
+            let running = expansions
+            expansions = []
+            for task in running { await task.value }
         }
     }
 
@@ -146,14 +179,13 @@ final class Browser {
     /// Opens a subfolder of the current folder and reveals it in the sidebar.
     func enter(_ child: URL) {
         if let folder { setExpanded(folder, true) }
-        open(child)
+        go(to: child)
     }
 
     func goUp() {
         guard let folder, folder.path != "/" else { return }
         let previous = folder.path
-        open(folder.deletingLastPathComponent())
-        if let index = items.firstIndex(where: { $0.id == previous }) { select(index) }
+        go(to: folder.deletingLastPathComponent(), selecting: previous)
     }
 
     func openSelected() {
@@ -620,9 +652,12 @@ final class Browser {
 
     func setExpanded(_ url: URL, _ value: Bool) {
         if value {
-            // Reload on every expand so the tree picks up folders created since.
-            subfolders[url.path] = (try? Self.contents(of: url).filter(\.isFolder).map(\.url)) ?? []
             expanded.insert(url.path)
+            // Reload on every expand so the tree picks up folders created since, off the main thread.
+            expansions.append(Task {
+                let folders = (try? await Self.readContents(of: url))?.filter(\.isFolder).map(\.url) ?? []
+                subfolders[url.path] = folders
+            })
         } else {
             expanded.remove(url.path)
         }

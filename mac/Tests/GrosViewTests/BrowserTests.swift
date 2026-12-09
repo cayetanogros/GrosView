@@ -116,11 +116,13 @@ import Testing
 
     @Test func `entering a folder expands its parent in the sidebar, going up reselects it`() async {
         browser.openSelected() // sub
+        await browser.finishLoading()
         #expect(browser.folder?.lastPathComponent == "sub")
         #expect(browser.isExpanded(folder))
         #expect(browser.subfolders[folder.path]?.map(\.lastPathComponent) == ["sub"])
 
         browser.goUp()
+        await browser.finishLoading()
         #expect(browser.folder?.lastPathComponent == folder.lastPathComponent)
         #expect(selectedName == "sub")
     }
@@ -205,6 +207,7 @@ extension BrowserTests {
 
         browser.select(0)
         browser.openSelected()
+        await browser.finishLoading()
         #expect(browser.folder?.lastPathComponent == "sub")
     }
 
