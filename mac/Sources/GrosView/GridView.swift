@@ -565,7 +565,9 @@ private struct ThumbnailImage: View {
         .frame(width: side, height: side)
         .task(id: Thumbnails.key(item, Thumbnails.bucket(for: side))) {
             if item.isFolder {
-                image = NSWorkspace.shared.icon(forFile: item.target.path)
+                // The generic folder icon: asking for this folder's own icon reads it on the main
+                // thread, and a folder whose File Provider or privacy check hangs froze the app.
+                image = NSWorkspace.shared.icon(for: .folder)
             } else if let loaded = await Thumbnails.load(item, side: side, scale: scale) {
                 image = loaded
             }
