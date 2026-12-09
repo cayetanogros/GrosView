@@ -35,8 +35,39 @@ enum Locations {
             let provider = String(url.lastPathComponent.prefix { $0 != "-" })
             return providerNames[provider] ?? provider
         }
-        return FileManager.default.displayName(atPath: url.path)
+        // Worked out from the path alone, never by asking the file system: the sidebar asks for
+        // names on the main thread while drawing, and a folder whose File Provider or privacy
+        // check hangs (e.g. Desktop and Documents in iCloud) would freeze the whole window.
+        if let known = knownNames[url.standardizedFileURL.path] { return known }
+        return url.lastPathComponent.isEmpty ? url.path : url.lastPathComponent
     }
+
+    /// Finder names of the home folders (the app's language is Spanish), the home folder and the startup disk.
+    private static let knownNames: [String: String] = {
+        let fileManager = FileManager.default
+        let folders: [(FileManager.SearchPathDirectory, String)] = [
+            (.desktopDirectory, "Escritorio"),
+            (.documentDirectory, "Documentos"),
+            (.downloadsDirectory, "Descargas"),
+            (.picturesDirectory, "Imágenes"),
+            (.moviesDirectory, "Vídeos"),
+            (.musicDirectory, "Música"),
+            (.applicationDirectory, "Aplicaciones"),
+        ]
+        var names = [
+            fileManager.homeDirectoryForCurrentUser.standardizedFileURL.path: NSUserName(),
+            "/": "Macintosh HD",
+            "/Applications": "Aplicaciones",
+        ]
+        for (directory, name) in folders {
+            if let url = fileManager.urls(for: directory, in: .userDomainMask).first {
+                names[url.standardizedFileURL.path] = name
+            }
+        }
+        let iCloudDrive = fileManager.homeDirectoryForCurrentUser.appending(path: "Library/Mobile Documents/com~apple~CloudDocs")
+        names[iCloudDrive.standardizedFileURL.path] = "iCloud Drive"
+        return names
+    }()
 
     static func symbol(for url: URL) -> String {
         if url.path == "/" { return "internaldrive" }
