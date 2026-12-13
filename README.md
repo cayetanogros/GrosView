@@ -10,7 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cayetanogros/GrosView/releases/latest"><b>Descargar</b></a> ·
+  <a href="https://github.com/cayetanogros/GrosView/releases/latest/download/GrosView.dmg"><b>Descargar para macOS</b></a> ·
+  <a href="https://github.com/cayetanogros/GrosView/releases/latest/download/GrosView-Setup.exe"><b>Descargar para Windows</b></a> ·
   <a href="docs/GrosView-presentacion.mp4">Vídeo de presentación</a> ·
   <a href="#atajos-de-teclado">Atajos</a> ·
   <a href="#compilar">Compilar</a>
@@ -57,12 +58,32 @@ unas pocas teclas y sin abrir otras aplicaciones.
 
 ## Descargar e instalar
 
-Las versiones están en [Releases](https://github.com/cayetanogros/GrosView/releases/latest).
+Los enlaces de la tabla descargan siempre la última versión. Las anteriores están en [Releases](https://github.com/cayetanogros/GrosView/releases).
 
 | Sistema | Archivo | Instalación |
 | --- | --- | --- |
-| macOS 14 o posterior | `GrosView-<versión>.dmg` | Abre el .dmg y arrastra GrosView a Aplicaciones. La app no está verificada por Apple: la primera vez, ve a Ajustes del Sistema > Privacidad y seguridad > "Abrir igualmente". |
-| Windows 10 (1809) o 11, 64 bits | `GrosView-Setup.exe` | Doble clic y sigue el asistente; no pide permisos de administrador. SmartScreen avisa la primera vez: "Más información" > "Ejecutar de todas formas". |
+| macOS 14 o posterior, Mac con chip Apple (M1 o posterior) | [`GrosView.dmg`](https://github.com/cayetanogros/GrosView/releases/latest/download/GrosView.dmg) | Abre el .dmg y arrastra GrosView a Aplicaciones. Antes de abrirla por primera vez, quita la marca de cuarentena: ver [Si macOS no deja abrirla](#si-macos-no-deja-abrirla). |
+| Windows 10 (1809) o 11, 64 bits | [`GrosView-Setup.exe`](https://github.com/cayetanogros/GrosView/releases/latest/download/GrosView-Setup.exe) | Doble clic y sigue el asistente; no pide permisos de administrador. SmartScreen avisa la primera vez: "Más información" > "Ejecutar de todas formas". |
+
+### Si macOS no deja abrirla
+
+GrosView no está firmada con un certificado de Apple Developer ni notarizada por Apple. Al descargarla, el
+navegador le pone la marca de cuarentena y macOS la bloquea la primera vez: avisa de que Apple no ha podido
+verificarla y propone moverla a la papelera. La app no está dañada; basta con quitarle esa marca.
+
+Después de arrastrarla a Aplicaciones y antes de abrirla, abre Terminal (Aplicaciones > Utilidades), pega
+esta línea y pulsa Intro:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/GrosView.app
+```
+
+Ya se abre con doble clic. El comando solo quita la marca a GrosView: no desactiva Gatekeeper ni cambia ningún
+ajuste del Mac. Repítelo cada vez que descargues una versión nueva y, si guardaste la app en otra carpeta,
+cambia la ruta.
+
+Sin Terminal: intenta abrirla, cierra el aviso sin mandarla a la papelera y ve a Ajustes del Sistema >
+Privacidad y seguridad > "Abrir igualmente".
 
 ## Atajos de teclado
 
@@ -94,8 +115,10 @@ Swift 6.3 con las Command Line Tools de Xcode; no hace falta Xcode.
 cd mac
 ./test.sh        # tests
 ./build-app.sh   # build/GrosView.app
-./make-dmg.sh    # build/GrosView-<versión>.dmg
+./make-dmg.sh    # build/GrosView-<versión>.dmg y build/GrosView.dmg
 ```
+
+Sube los dos .dmg a cada release: el enlace de descarga directa usa `GrosView.dmg`.
 
 `./setup-signing.sh` (una sola vez) crea un certificado local para que macOS conserve los permisos de la
 app entre compilaciones.
