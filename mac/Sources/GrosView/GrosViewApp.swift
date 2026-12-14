@@ -25,6 +25,11 @@ struct GrosViewApp: App {
             CommandGroup(after: .appInfo) {
                 Button("Permisos…") { permissionsReviewed = false }
             }
+            CommandGroup(replacing: .newItem) {
+                Button("Nueva carpeta…") { browser.promptNewFolder() }
+                    .keyboardShortcut("n", modifiers: [.shift, .command])
+                    .disabled(browser.folder == nil || browser.isViewing)
+            }
             CommandGroup(replacing: .undoRedo) {
                 Button("Deshacer") { Task { await browser.undo() } }
                     .keyboardShortcut("z")
@@ -52,6 +57,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct ContentView: View {
     let browser: Browser
     @State private var viewer = ViewerPresenter()
+    /// Width of the content column: the path in the toolbar folds to fit above it.
+    @State private var detailWidth: CGFloat = 0
     /// False until the permissions summary is closed once; the app menu sets it back to show it again.
     @AppStorage("permissionsReviewed") private var permissionsReviewed = false
 
@@ -61,10 +68,21 @@ struct ContentView: View {
                 .navigationSplitViewColumnWidth(min: 180, ideal: 220)
         } detail: {
             GridView(browser: browser)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
         }
         .navigationTitle(browser.folder.map(Locations.name(for:)) ?? "GrosView")
-        .navigationSubtitle(browser.folder?.path ?? "")
+        // Room left beside the Nueva carpeta and Multiselección buttons and the toolbar's margins.
+        .modifier(PathToolbar(browser: browser, maxWidth: max(detailWidth - 260, 120)))
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    browser.promptNewFolder()
+                } label: {
+                    Label("Nueva carpeta", systemImage: "folder.badge.plus")
+                }
+                .help("Nueva carpeta en esta carpeta (⇧⌘N)")
+                .disabled(browser.folder == nil || browser.isViewing)
+            }
             ToolbarItem(placement: .primaryAction) {
                 Toggle(isOn: multiSelectMode) {
                     Label("Multiselección", systemImage: browser.multiSelectMode ? "checkmark.circle.fill" : "checkmark.circle")
@@ -85,6 +103,15 @@ struct ContentView: View {
         } message: {
             Text(browser.errorMessage ?? "")
         }
+        .alert("Nueva carpeta", isPresented: namingFolder) {
+            TextField("Nombre", text: newFolderName)
+            Button("Crear") {
+                if let name = browser.newFolderName { browser.createFolder(named: name) }
+            }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Se creará en \(browser.folder.map(Locations.name(for:)) ?? "").")
+        }
         .sheet(isPresented: Binding(get: { !permissionsReviewed }, set: { permissionsReviewed = !$0 })) {
             PermissionsView { permissionsReviewed = true }
         }
@@ -104,6 +131,14 @@ struct ContentView: View {
 
     private var multiSelectMode: Binding<Bool> {
         Binding(get: { browser.multiSelectMode }, set: { browser.multiSelectMode = $0 })
+    }
+
+    private var namingFolder: Binding<Bool> {
+        Binding(get: { browser.newFolderName != nil }, set: { if !$0 { browser.newFolderName = nil } })
+    }
+
+    private var newFolderName: Binding<String> {
+        Binding(get: { browser.newFolderName ?? "" }, set: { browser.newFolderName = $0 })
     }
 
     private var errorShown: Binding<Bool> {

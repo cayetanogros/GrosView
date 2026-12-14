@@ -15,8 +15,10 @@ struct GridView: View {
     @AppStorage(ViewOption.lockGrid) private var lockGrid = false
     @AppStorage(ViewOption.tiles) private var tiles = false
     @AppStorage(ViewOption.thumbnailOnly) private var thumbnailOnly = false
+    @AppStorage(ViewOption.spacing) private var spacingSetting = ViewOption.defaultSpacing
 
-    private let spacing: CGFloat = 8
+    /// Gap between cells, set in the bottom bar: room to start a rubber band between items.
+    private var spacing: CGFloat { CGFloat(spacingSetting) }
     private let padding: CGFloat = 16
 
     /// Rubber band selection.
@@ -46,6 +48,10 @@ struct GridView: View {
                     .coordinateSpace(.named(Self.selectionSpace))
                     .overlay(alignment: .topLeading) { marqueeRectangle }
                     .simultaneousGesture(marqueeGesture(layout))
+                    // Right click on empty space; items have their own menu.
+                    .contextMenu {
+                        Button("Nueva carpeta…") { browser.promptNewFolder() }
+                    }
                     #if DEMO
                     .onChange(of: browser.demoMarquee) { _, demo in showDemoMarquee(demo, layout) }
                     #endif
@@ -72,6 +78,8 @@ struct GridView: View {
         .overlay {
             if browser.items.isEmpty {
                 ContentUnavailableView("Carpeta vacía", systemImage: "folder")
+                    // Clicks go through to the empty space below, for its menu.
+                    .allowsHitTesting(false)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -110,13 +118,16 @@ struct GridView: View {
         }
     }
 
-    /// Click to select (Cmd and Shift as in Finder), double-click to open, drag out,
-    /// and the folder context menu.
+    /// Click to select (Cmd and Shift as in Finder), double-click to open, drag out or onto
+    /// a folder (a selected item carries the whole selection), and the folder context menu.
     private func interactive(_ index: Int, _ item: FileItem, _ content: some View) -> some View {
         content
             .id(item.id)
             .contentShape(.rect)
-            .draggable(item.url)
+            .draggable(item.url) {
+                DragPreview(item: item, count: browser.isSelected(item) ? browser.selection.count : 1)
+            }
+            .modifier(FolderDropTarget(folder: item.isFolder ? item.target : nil, browser: browser, cornerRadius: mode == .list ? 4 : 10))
             .gesture(TapGesture(count: 2).onEnded { browser.openItem(at: index) })
             .simultaneousGesture(TapGesture().onEnded {
                 let flags = NSEvent.modifierFlags
@@ -237,7 +248,7 @@ struct GridView: View {
     }
 
     /// Everything that changes which cells the grid holds or how they stack.
-    /// Thumbnail size is left out: it changes continuously while the slider moves.
+    /// Thumbnail size and spacing are left out: they change continuously while their sliders move.
     private func structureKey(_ layout: Layout) -> String {
         "\(mode.rawValue)|\(layout.columns)|\(tiles)|\(thumbnailOnly)|\(lockGrid)"
     }
@@ -270,6 +281,29 @@ struct GridView: View {
             columns: columns, cellWidth: cellWidth, side: side, rowHeight: rowHeight,
             origin: CGPoint(x: padding, y: padding), spacing: spacing
         )
+    }
+}
+
+/// What follows the pointer while dragging: the item, and how many go with it, as in Finder.
+private struct DragPreview: View {
+    let item: FileItem
+    let count: Int
+
+    var body: some View {
+        ThumbnailImage(item: item, side: 64)
+            .overlay(alignment: .topTrailing) {
+                if count > 1 {
+                    Text("\(count)")
+                        .font(.caption.bold())
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(.red, in: .capsule)
+                        .offset(x: 6, y: -6)
+                }
+            }
+            .padding(8)
     }
 }
 

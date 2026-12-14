@@ -11,12 +11,15 @@ enum ViewOption {
     static let lockGrid = "lockGrid"
     static let tiles = "tiles"
     static let thumbnailOnly = "thumbnailOnly"
+    static let spacing = "gridSpacing"
 
     static let sizeRange: ClosedRange<Double> = 64...320
     static let defaultSize = 140.0
+    static let spacingRange: ClosedRange<Double> = 0...64
+    static let defaultSpacing = 8.0
 }
 
-/// Bottom bar of the content area: item count, thumbnail size, grid lock, view mode and display options.
+/// Bottom bar of the content area: item count, thumbnail size, grid lock, view mode, spacing and display options.
 struct ViewOptionsBar: View {
     let browser: Browser
     @AppStorage(ViewOption.mode) private var mode = ViewMode.thumbnails
@@ -24,9 +27,11 @@ struct ViewOptionsBar: View {
     @AppStorage(ViewOption.lockGrid) private var lockGrid = false
     @AppStorage(ViewOption.tiles) private var tiles = false
     @AppStorage(ViewOption.thumbnailOnly) private var thumbnailOnly = false
+    @AppStorage(ViewOption.spacing) private var spacing = ViewOption.defaultSpacing
 
+    /// On a narrow window the sliders shrink and the count is cut short; nothing wraps.
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             if let notice = browser.notice {
                 Label(notice, systemImage: "exclamationmark.triangle.fill")
                     .labelStyle(.titleAndIcon)
@@ -36,13 +41,14 @@ struct ViewOptionsBar: View {
                 Text(summary)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
+                    .lineLimit(1)
             }
-            Spacer()
+            Spacer(minLength: 0)
 
             Group {
                 Button("Reducir miniaturas", systemImage: "minus") { resize(by: -24) }
                 Slider(value: $size, in: ViewOption.sizeRange)
-                    .frame(width: 140)
+                    .frame(minWidth: 50, maxWidth: 140)
                 Button("Ampliar miniaturas", systemImage: "plus") { resize(by: 24) }
             }
             .buttonStyle(.borderless)
@@ -70,10 +76,28 @@ struct ViewOptionsBar: View {
 
             separator
 
+            Group {
+                Button("Reducir espaciado", systemImage: "arrow.right.and.line.vertical.and.arrow.left") {
+                    spacing = step(spacing, by: -8, in: ViewOption.spacingRange)
+                }
+                Slider(value: $spacing, in: ViewOption.spacingRange)
+                    .frame(minWidth: 40, maxWidth: 90)
+                Button("Aumentar espaciado", systemImage: "arrow.left.and.line.vertical.and.arrow.right") {
+                    spacing = step(spacing, by: 8, in: ViewOption.spacingRange)
+                }
+            }
+            .buttonStyle(.borderless)
+            .help("Espaciado entre elementos: deja hueco para seleccionar arrastrando entre ellos")
+            .disabled(mode == .list)
+
+            separator
+
             Toggle("Azulejos", isOn: $tiles)
                 .disabled(mode == .list)
+                .fixedSize()
             Toggle("Solo miniatura", isOn: $thumbnailOnly)
                 .disabled(mode != .thumbnails)
+                .fixedSize()
         }
         .labelStyle(.iconOnly)
         .toggleStyle(.checkbox)
@@ -96,6 +120,10 @@ struct ViewOptionsBar: View {
     }
 
     private func resize(by delta: Double) {
-        size = min(max(size + delta, ViewOption.sizeRange.lowerBound), ViewOption.sizeRange.upperBound)
+        size = step(size, by: delta, in: ViewOption.sizeRange)
+    }
+
+    private func step(_ value: Double, by delta: Double, in range: ClosedRange<Double>) -> Double {
+        min(max(value + delta, range.lowerBound), range.upperBound)
     }
 }

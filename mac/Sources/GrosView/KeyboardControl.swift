@@ -1,8 +1,8 @@
 import AppKit
 
 /// Routes the keyboard-only workflow to the browser.
-/// Grid focused: keys act on files. Sidebar focused: native list navigation, and
-/// backspace removes the favorite (never the folder).
+/// Grid focused: keys act on files. Sidebar focused: native list navigation, right and left
+/// expand and collapse the folder, and backspace removes the favorite (never the folder).
 /// Cmd+Z and Ctrl+Cmd+T are not handled here: they are menu commands.
 enum KeyboardControl {
     /// SwiftUI's sidebar List is an NSTableView (outline view) underneath.
@@ -37,10 +37,16 @@ enum KeyboardControl {
             return true
         }
         if sidebarHasFocus {
-            guard modifiers.isEmpty, event.keyCode == Key.backspace, !event.isARepeat,
-                  let folder = browser.folder, browser.favorites.contains(folder)
-            else { return false }
-            browser.removeFavorite(folder)
+            guard modifiers.isEmpty, let folder = browser.folder else { return false }
+            switch event.keyCode {
+            // The tree's rows are plain list rows (see `SidebarRow`), so the list does not expand them itself.
+            case Key.right: browser.setExpanded(folder, true)
+            case Key.left: browser.setExpanded(folder, false)
+            case Key.backspace:
+                guard !event.isARepeat, browser.favorites.contains(folder) else { return false }
+                browser.removeFavorite(folder)
+            default: return false
+            }
             return true
         }
         if !browser.isViewing {

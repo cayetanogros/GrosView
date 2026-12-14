@@ -69,6 +69,23 @@ enum Locations {
         return names
     }()
 
+    /// The folders from the top of the folder's place down to the folder itself. Cloud storage and
+    /// external disks start at their own top; everything else at the startup disk.
+    static func breadcrumb(for folder: URL) -> [URL] {
+        let components = folder.pathComponents // ["/", "Users", ...]
+        var start = 0
+        for index in components.indices.dropLast(2) {
+            let pair = (components[index], components[index + 1])
+            if pair == ("Library", "CloudStorage") || pair == ("Library", "Mobile Documents") && components[index + 2] == "com~apple~CloudDocs" {
+                start = index + 2
+            }
+        }
+        if start == 0, components.count > 2, components[1] == "Volumes" { start = 2 }
+        return (start..<components.count).map { end in
+            end == 0 ? URL(filePath: "/") : URL(filePath: "/" + components[1...end].joined(separator: "/"), directoryHint: .isDirectory)
+        }
+    }
+
     static func symbol(for url: URL) -> String {
         if url.path == "/" { return "internaldrive" }
         if url.deletingLastPathComponent().path == "/Volumes" { return "externaldrive" }

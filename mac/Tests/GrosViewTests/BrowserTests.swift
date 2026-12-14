@@ -512,3 +512,199 @@ extension BrowserTests {
         #expect(!browser.canUndo)
     }
 }
+
+extension BrowserTests {
+    private var sub: URL { folder.appending(path: "sub") }
+    private func url(_ name: String) -> URL { browser.items.first { $0.name == name }!.url }
+    private var subNames: [String] { (try? Browser.contents(of: sub).map(\.name)) ?? [] }
+
+    @Test func `dropping a selected file moves the whole selection, one undo brings it all back`() async {
+        browser.setSelection([url("a.jpg").path, url("b.jpg").path])
+        let moves = browser.plannedMoves([url("b.jpg")], into: sub)
+        #expect(moves.map(\.from.lastPathComponent) == ["a.jpg", "b.jpg"])
+
+        await browser.transfer(moves)
+        #expect(names == ["sub", "c.jpg"])
+        #expect(subNames == ["a.jpg", "b.jpg"])
+
+        await browser.undo()
+        #expect(names == ["sub", "a.jpg", "b.jpg", "c.jpg"])
+        #expect(subNames.isEmpty)
+        #expect(selectedNames == ["a.jpg", "b.jpg"])
+        #expect(!browser.canUndo)
+    }
+
+    // Undoing a copy sends the copies to the real Trash, so it is left out here.
+    @Test func `a copy keeps the originals and never replaces a file with the same name`() async throws {
+        try Data("keep".utf8).write(to: sub.appending(path: "b.jpg"))
+        browser.setSelection([url("a.jpg").path, url("b.jpg").path])
+        await browser.transfer(browser.plannedMoves([url("a.jpg")], into: sub), copying: true)
+        #expect(names == ["sub", "a.jpg", "b.jpg", "c.jpg"])
+        #expect(subNames == ["a.jpg", "b.jpg"])
+        #expect(try Data(contentsOf: sub.appending(path: "b.jpg")) == Data("keep".utf8))
+        #expect(browser.notice?.contains("no se ha copiado") == true)
+        #expect(browser.canUndo)
+    }
+
+    @Test func `dropping an unselected file moves only that file`() async {
+        browser.setSelection([url("a.jpg").path])
+        await browser.transfer(browser.plannedMoves([url("c.jpg")], into: sub))
+        #expect(names == ["sub", "a.jpg", "b.jpg"])
+        #expect(subNames == ["c.jpg"])
+    }
+
+    @Test func `a move never replaces a file with the same name`() async throws {
+        try Data("keep".utf8).write(to: sub.appending(path: "a.jpg"))
+        browser.clearSelection()
+        await browser.transfer(browser.plannedMoves([url("a.jpg"), url("b.jpg")], into: sub))
+        #expect(names == ["sub", "a.jpg", "c.jpg"])
+        #expect(subNames == ["a.jpg", "b.jpg"])
+        #expect(try Data(contentsOf: sub.appending(path: "a.jpg")) == Data("keep".utf8))
+        #expect(browser.notice?.contains("a.jpg") == true)
+        #expect(browser.errorMessage == nil)
+    }
+
+    @Test func `a folder cannot go into itself or its subfolders, and a drop in place does nothing`() throws {
+        let inner = sub.appending(path: "inner")
+        try FileManager.default.createDirectory(at: inner, withIntermediateDirectories: true)
+        #expect(browser.plannedMoves([url("sub")], into: sub).isEmpty)
+        #expect(browser.plannedMoves([url("sub")], into: inner).isEmpty)
+        #expect(browser.plannedMoves([url("a.jpg")], into: folder).isEmpty)
+        // Not a file: a link dragged in from a browser.
+        #expect(browser.plannedMoves([URL(string: "https://example.com/a.jpg")!], into: sub).isEmpty)
+    }
+
+    @Test func `moving a folder updates the sidebar tree, and undo restores it`() async throws {
+        try FileManager.default.createDirectory(at: folder.appending(path: "other"), withIntermediateDirectories: true)
+        browser.open(folder)
+        browser.setExpanded(folder, true)
+        browser.setExpanded(sub, true)
+        browser.clearSelection()
+        await browser.transfer(browser.plannedMoves([url("other")], into: sub))
+        await browser.finishLoading()
+        #expect(browser.subfolders[folder.path]?.map(\.lastPathComponent) == ["sub"])
+        #expect(browser.subfolders[sub.path]?.map(\.lastPathComponent) == ["other"])
+
+        await browser.undo()
+        await browser.finishLoading()
+        #expect(browser.subfolders[folder.path]?.map(\.lastPathComponent) == ["other", "sub"])
+        #expect(browser.subfolders[sub.path]?.isEmpty == true)
+    }
+
+    @Test func `reveal expands the tree from the top-level row down to the folder`() throws {
+        let deep = sub.appending(path: "inner/deep")
+        try FileManager.default.createDirectory(at: deep, withIntermediateDirectories: true)
+        browser.reveal(deep.path, under: folder.path)
+        #expect(browser.isExpanded(folder))
+        #expect(browser.isExpanded(sub))
+        #expect(browser.isExpanded(sub.appending(path: "inner")))
+        #expect(!browser.isExpanded(deep))
+    }
+}
+
+extension BrowserTests {
+    @Test func `the sidebar tree lists expanded folders depth first with their guide lines and the path to the selection`() {
+        // R
+        // ├ A
+        // │ ├ A1
+        // │ └ A2   <- selected
+        // └ B
+        let r = URL(filePath: "/R")
+        let a = URL(filePath: "/R/A"), b = URL(filePath: "/R/B")
+        let a1 = URL(filePath: "/R/A/A1"), a2 = URL(filePath: "/R/A/A2")
+        let selected = SidebarRowID(section: .favorites, root: "/R", path: a2.path)
+        let rows = SidebarRow.tree(
+            [r, URL(filePath: "/S")], section: .favorites,
+            expanded: ["/R", "/R/A"], subfolders: ["/R": [a, b], "/R/A": [a1, a2]], selected: selected
+        )
+        #expect(rows.map(\.id.path) == ["/R", "/R/A", "/R/A/A1", "/R/A/A2", "/R/B", "/S"])
+        #expect(rows.map(\.depth) == [0, 1, 2, 2, 1, 0])
+        #expect(rows.map(\.hasNextSibling) == [false, true, true, false, false, false])
+        // A1 and A2 draw a line through for A's branch, which goes on to B.
+        #expect(rows[2].continues == [true])
+        #expect(rows.map(\.isOnPath) == [true, true, false, false, false, false])
+        #expect(rows[1].trail == [.arrival])            // R -> A
+        #expect(rows[2].trail == [.none, .through])     // A's line passes A1 on its way to A2
+        #expect(rows[3].trail == [.none, .arrival])     // ... and ends at A2
+        #expect(rows[4].trail == [.none])               // B: past the selection
+        #expect(SidebarRow.rootIndex(at: 5, in: rows) == 1)
+        #expect(SidebarRow.rootIndex(at: 6, in: rows) == 2)
+    }
+}
+
+extension BrowserTests {
+    @Test func `the breadcrumb starts at the startup disk, a cloud folder or an external disk`() {
+        func crumbs(_ path: String) -> [String] { Locations.breadcrumb(for: URL(filePath: path)).map(\.path) }
+        #expect(crumbs("/Users/me/Fotos") == ["/", "/Users", "/Users/me", "/Users/me/Fotos"])
+        #expect(crumbs("/") == ["/"])
+        #expect(crumbs("/Users/me/Library/CloudStorage/GoogleDrive-me@example.com/Mi unidad")
+            == ["/Users/me/Library/CloudStorage/GoogleDrive-me@example.com", "/Users/me/Library/CloudStorage/GoogleDrive-me@example.com/Mi unidad"])
+        #expect(crumbs("/Users/me/Library/Mobile Documents/com~apple~CloudDocs/Notas")
+            == ["/Users/me/Library/Mobile Documents/com~apple~CloudDocs", "/Users/me/Library/Mobile Documents/com~apple~CloudDocs/Notas"])
+        #expect(crumbs("/Volumes/Disco/Fotos") == ["/Volumes/Disco", "/Volumes/Disco/Fotos"])
+    }
+
+    @Test func `opening a folder higher up selects the subfolder that leads back down`() async throws {
+        let deep = sub.appending(path: "inner/deep")
+        try FileManager.default.createDirectory(at: deep, withIntermediateDirectories: true)
+        browser.open(deep)
+        browser.openAncestor(folder)
+        await browser.finishLoading()
+        #expect(browser.folder?.lastPathComponent == folder.lastPathComponent)
+        #expect(selectedName == "sub")
+    }
+}
+
+extension BrowserTests {
+    @Test func `a new folder gets a free default name, is selected, and undo removes it`() async throws {
+        browser.promptNewFolder()
+        #expect(browser.newFolderName == "carpeta sin título")
+        browser.createFolder(named: try #require(browser.newFolderName))
+        #expect(names == ["carpeta sin título", "sub", "a.jpg", "b.jpg", "c.jpg"])
+        #expect(selectedName == "carpeta sin título")
+
+        browser.promptNewFolder()
+        #expect(browser.newFolderName == "carpeta sin título 2")
+
+        await browser.undo()
+        #expect(names == ["sub", "a.jpg", "b.jpg", "c.jpg"])
+        #expect(!browser.canUndo)
+    }
+
+    @Test func `a new folder never replaces anything and refuses names it could not show`() {
+        browser.createFolder(named: "a.jpg")
+        #expect(browser.notice?.contains("a.jpg") == true)
+        browser.createFolder(named: "  ")
+        browser.createFolder(named: "x/y")
+        browser.createFolder(named: ".oculta")
+        #expect(names == ["sub", "a.jpg", "b.jpg", "c.jpg"])
+        #expect(!exists(".oculta"))
+        #expect(!browser.canUndo)
+    }
+
+    @Test func `undoing a new folder that is no longer empty never deletes what is in it`() async throws {
+        browser.createFolder(named: "nueva")
+        let nueva = folder.appending(path: "nueva")
+        try Data("keep".utf8).write(to: nueva.appending(path: "keep.txt"))
+        // A locked parent: the folder can be neither removed nor moved to the Trash.
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
+        await browser.undo()
+        #expect(try Data(contentsOf: nueva.appending(path: "keep.txt")) == Data("keep".utf8))
+        #expect(browser.notice?.contains("nueva") == true)
+    }
+
+    @Test func `a folder that cannot be moved keeps all its content`() async throws {
+        let locked = folder.appending(path: "locked")
+        let inside = locked.appending(path: "album")
+        try FileManager.default.createDirectory(at: inside, withIntermediateDirectories: true)
+        try Data("keep".utf8).write(to: inside.appending(path: "keep.jpg"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: locked.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path) }
+
+        await browser.transfer([FileMove(from: inside, to: sub.appending(path: "album"))])
+        #expect(try Data(contentsOf: inside.appending(path: "keep.jpg")) == Data("keep".utf8))
+        #expect(!FileManager.default.fileExists(atPath: sub.appending(path: "album").path))
+        #expect(browser.notice?.contains("album") == true)
+    }
+}
