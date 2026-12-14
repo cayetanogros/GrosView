@@ -38,6 +38,9 @@ unas pocas teclas y sin abrir otras aplicaciones.
 - **Pantalla completa.** Espacio para ver la foto o el vídeo; las flechas pasan al siguiente.
 - **Criba sin miedo.** Retroceso (o Supr en Windows) manda a la papelera al instante, tan rápido como
   pulses; nunca se borra nada para siempre y Cmd/Ctrl+Z lo devuelve todo a su sitio.
+- **Ordena sin salir de la app (macOS).** Arrastra fotos a cualquier carpeta del mosaico o del sidebar
+  para moverlas (con Cmd se copian), crea carpetas nuevas y salta a cualquier carpeta de la ruta en la
+  cabecera. Nunca se reemplaza un archivo y Cmd+Z lo deshace.
 - **Selección múltiple.** Cmd/Ctrl+clic, Shift para rangos, marco de selección y botón "Multiselección"
   para elegir con el ratón sin pulsar teclas.
 - **Recorte en la propia app.** Doble clic en una imagen, ajusta el marco e Intro. Conserva el formato y
@@ -101,6 +104,8 @@ Privacidad y seguridad > "Abrir igualmente".
 | Deshacer | Cmd+Z | Ctrl+Z |
 | Recortar | C / doble clic | C / doble clic |
 | Añadir a Favoritos | Ctrl+Cmd+T | Ctrl+Shift+T |
+| Nueva carpeta | Shift+Cmd+N | - |
+| Copiar al arrastrar, en vez de mover | Cmd al soltar | - |
 | Cambiar de panel | Tab | Tab |
 
 ## Compilar
