@@ -12,17 +12,17 @@
 <p align="center">
   <a href="https://github.com/cayetanogros/GrosView/releases/latest/download/GrosView.dmg"><b>Descargar para macOS</b></a> ·
   <a href="https://github.com/cayetanogros/GrosView/releases/latest/download/GrosView-Setup.exe"><b>Descargar para Windows</b></a> ·
-  <a href="docs/GrosView-presentacion.mp4">Vídeo de presentación</a> ·
+  <a href="docs/GrosView-es.mp4">Vídeo</a> (<a href="docs/GrosView-en.mp4">English</a>) ·
   <a href="#atajos-de-teclado">Atajos</a> ·
   <a href="#compilar">Compilar</a>
 </p>
 
 <p align="center">
-  <a href="docs/GrosView-presentacion.mp4">
+  <a href="docs/GrosView-es.mp4">
     <img src="docs/grosview.gif" width="720" alt="Vídeo de presentación de GrosView">
   </a>
   <br>
-  <sub>Haz clic para ver el vídeo completo, con sonido (29 s).</sub>
+  <sub>Haz clic para ver el vídeo completo, con sonido (50 s). <a href="docs/GrosView-en.mp4">Watch it in English</a>.</sub>
 </p>
 
 ## Qué es
@@ -46,6 +46,7 @@ unas pocas teclas y sin abrir otras aplicaciones.
 - **Siempre al día (macOS).** Lo que cambias en Finder se ve al momento en el sidebar y el mosaico.
 - **Selección múltiple.** Cmd/Ctrl+clic, Shift para rangos, marco de selección y botón "Multiselección"
   para elegir con el ratón sin pulsar teclas.
+- **En castellano y en inglés (macOS).** La app sale en el idioma del Mac; si no es ninguno de los dos, en inglés.
 - **Recorte en la propia app.** Doble clic en una imagen, ajusta el marco e Intro. Conserva el formato y
   los metadatos, deja derechas las fotos giradas del móvil y se deshace con Cmd/Ctrl+Z.
 
@@ -150,11 +151,12 @@ No hace falta un PC con Windows para obtener el instalador: GitHub Actions lo co
 ```
 mac/       App de macOS (SwiftUI): código, tests y scripts de compilación
 windows/   App de Windows (WinUI 3): solución, tests, instalador y su especificación (WINDOWS.md)
-docs/      Logo, vídeo de presentación y capturas de esta página
+docs/      Logo, vídeos de presentación y capturas de esta página
 logo.jpeg  Logo original, del que salen los iconos de las dos apps
 ```
 
 ## Créditos
 
 Las fotos de la demostración son de dominio público (CC0), de [Openverse](https://openverse.org)
-(StockSnap y Wikimedia Commons). La música del vídeo es del catálogo de HeyGen.
+(StockSnap y Wikimedia Commons). La música del vídeo está
+sintetizada para él.

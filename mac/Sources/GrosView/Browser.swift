@@ -116,6 +116,9 @@ final class Browser {
     /// Demo recording only: the sidebar row drawn as hovered, and the scripted rubber band.
     var demoHoverRow: SidebarRowID?
     var demoMarquee: DemoMarquee?
+    /// The folder drawn as if a drag were over it, and where the grid's cells are in the window.
+    var demoDropTarget: URL?
+    @ObservationIgnored var demoFrame: ((Int) -> CGRect)?
     #endif
     /// Trash moves and drops run one after another in the background; each new one waits for this.
     private var fileQueue: Task<Void, Never>?
@@ -668,7 +671,8 @@ final class Browser {
     /// A short message in the bottom bar that clears itself; unlike an alert it never blocks.
     private(set) var notice: String?
 
-    private func showNotice(_ text: String) {
+    private func showNotice(_ message: String.LocalizationValue) {
+        let text = String(localized: message)
         notice = text
         Task {
             try? await Task.sleep(for: .seconds(6))
@@ -1017,6 +1021,10 @@ final class Browser {
         transferProgress?.kind = copying ? .copy : .move
         transferProgress?.place = Self.place(of: moves)
         for move in moves {
+            #if DEMO
+            // At the pace of a cloud folder, so the panel can be read.
+            try? await Task.sleep(for: .milliseconds(110))
+            #endif
             let doneBefore = done.count
             defer { advanceProgress(succeeded: done.count > doneBefore) }
             do {
@@ -1034,15 +1042,20 @@ final class Browser {
         refresh()
         reloadTree()
         let place = Self.place(of: moves)
-        let (done1, verb) = copying ? ("copiado", "copiar") : ("movido", "mover")
         if taken.count == 1 {
-            showNotice("Ya hay un elemento llamado \(taken[0]) en \(place); no se ha \(done1).")
+            showNotice(copying
+                ? "Ya hay un elemento llamado \(taken[0]) en \(place); no se ha copiado."
+                : "Ya hay un elemento llamado \(taken[0]) en \(place); no se ha movido.")
         } else if taken.count > 1 {
-            showNotice("\(taken.count) elementos no se han \(done1): ya hay otros con el mismo nombre en \(place).")
+            showNotice(copying
+                ? "\(taken.count) elementos no se han copiado: ya hay otros con el mismo nombre en \(place)."
+                : "\(taken.count) elementos no se han movido: ya hay otros con el mismo nombre en \(place).")
         } else if failed.count == 1 {
-            showNotice("No se pudo \(verb) \(failed[0]) a \(place).")
+            showNotice(copying ? "No se pudo copiar \(failed[0]) a \(place)." : "No se pudo mover \(failed[0]) a \(place).")
         } else if failed.count > 1 {
-            showNotice("No se pudieron \(verb) \(failed.count) elementos a \(place).")
+            showNotice(copying
+                ? "No se pudieron copiar \(failed.count) elementos a \(place)."
+                : "No se pudieron mover \(failed.count) elementos a \(place).")
         }
     }
 
@@ -1162,7 +1175,7 @@ final class Browser {
     /// "carpeta sin título" name, as Finder names them.
     func promptNewFolder() {
         guard folder != nil else { return }
-        let base = "carpeta sin título"
+        let base = String(localized: "carpeta sin título")
         // Names compared without case: the disk ignores it.
         let taken = Set(items.map { $0.name.lowercased() })
         newFolderName = taken.contains(base) ? (2...).lazy.map { "\(base) \($0)" }.first { !taken.contains($0) } : base

@@ -146,9 +146,9 @@ nonisolated enum CropError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .unreadable: "No se pudo leer la imagen."
-        case .animated: "Las imágenes animadas no se pueden editar."
-        case .unsupported: "GrosView no puede guardar imágenes en este formato."
+        case .unreadable: String(localized: "No se pudo leer la imagen.")
+        case .animated: String(localized: "Las imágenes animadas no se pueden editar.")
+        case .unsupported: String(localized: "GrosView no puede guardar imágenes en este formato.")
         }
     }
 }

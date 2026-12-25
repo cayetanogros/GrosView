@@ -298,7 +298,7 @@ private struct FolderRow: View {
     }
 
     private var favoriteTitle: String {
-        isFavorite ? "Quitar de Favoritos" : "Añadir a Favoritos"
+        isFavorite ? String(localized: "Quitar de Favoritos") : String(localized: "Añadir a Favoritos")
     }
 
     private func toggleFavorite() {
@@ -367,6 +367,14 @@ struct FolderDropTarget: ViewModifier {
     var onLinger: (() -> Void)?
     @State private var isTargeted = false
 
+    private func isDemoTarget(_ folder: URL) -> Bool {
+        #if DEMO
+        browser.demoDropTarget?.path == folder.path
+        #else
+        false
+        #endif
+    }
+
     @ViewBuilder
     func body(content: Content) -> some View {
         if let folder {
@@ -374,7 +382,7 @@ struct FolderDropTarget: ViewModifier {
                 // A delegate, not `dropDestination`: only it can say "move", which drops the + from the pointer.
                 .onDrop(of: [.fileURL], delegate: FolderDropDelegate(folder: folder, browser: browser, draggedItem: draggedItem, isTargeted: $isTargeted))
                 .overlay {
-                    if isTargeted {
+                    if isTargeted || isDemoTarget(folder) {
                         let shape = RoundedRectangle(cornerRadius: cornerRadius)
                         shape.fill(Color.accentColor.opacity(0.18))
                             .overlay(shape.strokeBorder(Color.accentColor, lineWidth: 2))

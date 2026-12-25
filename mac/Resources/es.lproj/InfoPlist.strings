@@ -1,0 +1,6 @@
+NSDesktopFolderUsageDescription = "GrosView muestra y organiza los archivos de tu Escritorio.";
+NSDocumentsFolderUsageDescription = "GrosView muestra y organiza los archivos de Documentos.";
+NSDownloadsFolderUsageDescription = "GrosView muestra y organiza los archivos de Descargas.";
+NSFileProviderDomainUsageDescription = "GrosView muestra y organiza los archivos de tus carpetas en la nube (Dropbox, Google Drive...).";
+NSNetworkVolumesUsageDescription = "GrosView muestra y organiza los archivos de discos de red.";
+NSRemovableVolumesUsageDescription = "GrosView muestra y organiza los archivos de discos externos.";

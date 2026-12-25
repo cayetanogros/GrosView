@@ -111,8 +111,8 @@ struct ViewOptionsBar: View {
     private var summary: String {
         let total = browser.items.count
         let selected = browser.selection.count
-        if selected > 1 { return "\(selected) de \(total) seleccionados" }
-        return total == 1 ? "1 elemento" : "\(total) elementos"
+        if selected > 1 { return String(localized: "\(selected) de \(total) seleccionados") }
+        return total == 1 ? String(localized: "1 elemento") : String(localized: "\(total) elementos")
     }
 
     private var separator: some View {

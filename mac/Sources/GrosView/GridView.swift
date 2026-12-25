@@ -57,6 +57,11 @@ struct GridView: View {
                     }
                     #if DEMO
                     .onChange(of: browser.demoMarquee) { _, demo in showDemoMarquee(demo, layout) }
+                    .background(GeometryReader { content in
+                        let origin = content.frame(in: .global).origin
+                        let _ = browser.demoFrame = { layout.frame(at: $0).offsetBy(dx: origin.x, dy: origin.y) }
+                        Color.clear
+                    })
                     #endif
                 }
                 // New folder, new scroll view: starts at the top.
@@ -343,7 +348,7 @@ private struct OpenWithMenu: View {
         let defaultApp = workspace.urlForApplication(toOpen: url)
         Menu("Abrir con") {
             if let defaultApp {
-                appButton(defaultApp, title: "\(Self.name(of: defaultApp)) (predeterminada)")
+                appButton(defaultApp, title: String(localized: "\(Self.name(of: defaultApp)) (predeterminada)"))
                 Divider()
             }
             ForEach(workspace.urlsForApplications(toOpen: url).filter { $0 != defaultApp }, id: \.self) { app in

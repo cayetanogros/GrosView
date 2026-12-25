@@ -15,6 +15,7 @@ STAGE="$(mktemp -d)/GrosView Demo.app"
 mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources"
 cp "$BIN" "$STAGE/Contents/MacOS/GrosView"
 cp Info.plist "$STAGE/Contents/Info.plist"
+cp -R Resources/*.lproj "$STAGE/Contents/Resources/"
 /usr/libexec/PlistBuddy \
   -c "Set :CFBundleIdentifier com.grosview.GrosView.demo" \
   -c "Set :CFBundleName GrosView Demo" \

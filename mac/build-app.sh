@@ -13,6 +13,7 @@ STAGE="$(mktemp -d)/GrosView.app"
 mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources"
 cp "$BIN" "$STAGE/Contents/MacOS/GrosView"
 cp Info.plist "$STAGE/Contents/Info.plist"
+cp -R Resources/*.lproj "$STAGE/Contents/Resources/"
 
 # App icon from ../logo.jpeg (square, shared with the Windows app), clipped to the macOS icon shape (see Scripts/make-icon.swift).
 ICONSET="$(mktemp -d)/AppIcon.iconset"

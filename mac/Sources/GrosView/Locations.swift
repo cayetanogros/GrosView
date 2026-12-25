@@ -25,7 +25,11 @@ enum Locations {
     /// folders and network disks can block.
     @concurrent
     static func places() async -> [URL] {
+        #if DEMO
+        cloud() + volumes().filter { $0.path == "/" }
+        #else
         cloud() + volumes()
+        #endif
     }
 
     /// Finder-style name. Cloud folders are named "<Provider>-<account>" on disk,
@@ -42,22 +46,22 @@ enum Locations {
         return url.lastPathComponent.isEmpty ? url.path : url.lastPathComponent
     }
 
-    /// Finder names of the home folders (the app's language is Spanish), the home folder and the startup disk.
+    /// Finder names of the home folders (in the app's language), the home folder and the startup disk.
     private static let knownNames: [String: String] = {
         let fileManager = FileManager.default
         let folders: [(FileManager.SearchPathDirectory, String)] = [
-            (.desktopDirectory, "Escritorio"),
-            (.documentDirectory, "Documentos"),
-            (.downloadsDirectory, "Descargas"),
-            (.picturesDirectory, "Imágenes"),
-            (.moviesDirectory, "Vídeos"),
-            (.musicDirectory, "Música"),
-            (.applicationDirectory, "Aplicaciones"),
+            (.desktopDirectory, String(localized: "Escritorio")),
+            (.documentDirectory, String(localized: "Documentos")),
+            (.downloadsDirectory, String(localized: "Descargas")),
+            (.picturesDirectory, String(localized: "Imágenes")),
+            (.moviesDirectory, String(localized: "Vídeos")),
+            (.musicDirectory, String(localized: "Música")),
+            (.applicationDirectory, String(localized: "Aplicaciones")),
         ]
         var names = [
             fileManager.homeDirectoryForCurrentUser.standardizedFileURL.path: NSUserName(),
             "/": "Macintosh HD",
-            "/Applications": "Aplicaciones",
+            "/Applications": String(localized: "Aplicaciones"),
         ]
         for (directory, name) in folders {
             if let url = fileManager.urls(for: directory, in: .userDomainMask).first {

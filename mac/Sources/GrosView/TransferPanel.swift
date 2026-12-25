@@ -38,23 +38,26 @@ struct TransferPanel: View {
         return progress.succeeded == progress.total ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
     }
 
-    private var title: String {
-        guard progress.isFinished else {
+    private var title: LocalizedStringKey {
+        let (total, done, place) = (progress.total, progress.succeeded, progress.place)
+        if !progress.isFinished {
             return switch progress.kind {
-            case .move: "Moviendo a \(progress.place)…"
-            case .copy: "Copiando a \(progress.place)…"
-            case .putBack: "Devolviendo a \(progress.place)…"
+            case .move: "Moviendo a \(place)…"
+            case .copy: "Copiando a \(place)…"
+            case .putBack: "Devolviendo a \(place)…"
             }
         }
-        let one = progress.total == 1
-        let verb = switch progress.kind {
-        case .move: one ? "movido" : "movidos"
-        case .copy: one ? "copiado" : "copiados"
-        case .putBack: one ? "devuelto" : "devueltos"
+        if done == total {
+            return switch progress.kind {
+            case .move: total == 1 ? "1 elemento movido a \(place)" : "\(total) elementos movidos a \(place)"
+            case .copy: total == 1 ? "1 elemento copiado a \(place)" : "\(total) elementos copiados a \(place)"
+            case .putBack: total == 1 ? "1 elemento devuelto a \(place)" : "\(total) elementos devueltos a \(place)"
+            }
         }
-        if progress.succeeded < progress.total {
-            return one ? "Elemento no \(verb)" : "\(progress.succeeded) de \(progress.total) elementos \(verb)"
+        return switch progress.kind {
+        case .move: total == 1 ? "Elemento no movido" : "\(done) de \(total) elementos movidos"
+        case .copy: total == 1 ? "Elemento no copiado" : "\(done) de \(total) elementos copiados"
+        case .putBack: total == 1 ? "Elemento no devuelto" : "\(done) de \(total) elementos devueltos"
         }
-        return "\(progress.total) \(one ? "elemento" : "elementos") \(verb) a \(progress.place)"
     }
 }
