@@ -708,3 +708,216 @@ extension BrowserTests {
         #expect(browser.notice?.contains("album") == true)
     }
 }
+
+extension BrowserTests {
+    /// Waits for the watcher, up to 5 seconds.
+    private func eventually(_ condition: () -> Bool) async -> Bool {
+        for _ in 0..<100 {
+            if condition() { return true }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return condition()
+    }
+
+    @Test func `a selection that includes the destination folder still moves the rest`() {
+        browser.selectAll()
+        #expect(browser.plannedMoves([url("a.jpg")], into: sub).map(\.from.lastPathComponent) == ["a.jpg", "b.jpg", "c.jpg"])
+    }
+
+    @Test func `a menu acts on the whole selection only when opened on one of its items`() {
+        browser.setSelection([url("a.jpg").path, url("b.jpg").path])
+        #expect(browser.targets(of: browser.items[1]).map(\.name) == ["a.jpg", "b.jpg"])
+        #expect(browser.targets(of: browser.items[3]).map(\.name) == ["c.jpg"])
+    }
+
+    @Test func `deleting an unselected folder from the menu keeps the selection, and undo restores its content`() async throws {
+        try Data("keep".utf8).write(to: sub.appending(path: "keep.txt"))
+        browser.select(2) // b.jpg
+        await browser.delete([browser.items[0]])
+        #expect(names == ["a.jpg", "b.jpg", "c.jpg"])
+        #expect(selectedName == "b.jpg")
+        #expect(!exists("sub"))
+
+        await browser.undo()
+        #expect(names == ["sub", "a.jpg", "b.jpg", "c.jpg"])
+        #expect(browser.items[0].isFolder)
+        #expect(subNames == ["keep.txt"])
+    }
+
+    @Test func `renaming keeps the extension, never replaces anything, and undo reverts it`() async throws {
+        let item = browser.items[1]
+        browser.promptRename(item)
+        #expect(browser.newName == "a")
+        await browser.rename(item, to: "b")
+        #expect(browser.notice?.contains("b.jpg") == true)
+        await browser.rename(item, to: "x/y")
+        await browser.rename(item, to: ".oculto")
+        #expect(names == ["sub", "a.jpg", "b.jpg", "c.jpg"])
+        #expect(!browser.canUndo)
+
+        await browser.rename(item, to: "A") // only the case changes
+        #expect(names == ["sub", "A.jpg", "b.jpg", "c.jpg"])
+        await browser.rename(browser.items[1], to: "z")
+        #expect(names == ["sub", "b.jpg", "c.jpg", "z.jpg"])
+        #expect(selectedName == "z.jpg")
+        await browser.undo()
+        await browser.undo()
+        #expect(names == ["sub", "a.jpg", "b.jpg", "c.jpg"])
+    }
+
+    @Test func `a favorite follows its folder when it is renamed, and back on undo`() async {
+        browser.favorites.add(browser.items[0].url)
+        await browser.rename(browser.items[0], to: "viaje")
+        #expect(browser.favorites.urls.last?.lastPathComponent == "viaje")
+        await browser.undo()
+        #expect(browser.favorites.urls.last?.lastPathComponent == "sub")
+    }
+
+    @Test(arguments: [("photo.png", UTType.png), ("photo.jpg", .jpeg), ("photo.heic", .heic), ("photo.tiff", .tiff)])
+    func `rotating turns what is shown, four turns are a full circle, and undo restores the file`(name: String, type: UTType) async throws {
+        let file = try writeImage(name, width: 40, height: 20, type: type)
+        let created = Date(timeIntervalSince1970: 1_000_000_000)
+        try FileManager.default.setAttributes([.creationDate: created], ofItemAtPath: file.path)
+        let original = try Data(contentsOf: file)
+        browser.open(folder)
+        let item = try #require(browser.items.first { $0.name == name })
+
+        await browser.rotate([item], clockwise: true)
+        // Red was on the left: a turn to the right puts it on top.
+        #expect(try topIsRed(file))
+        #expect(try FileManager.default.attributesOfItem(atPath: file.path)[.creationDate] as? Date == created)
+        await browser.rotate([item], clockwise: false)
+        await browser.rotate([item], clockwise: false)
+        #expect(try !topIsRed(file))
+        for _ in 0..<3 { await browser.undo() }
+        #expect(try Data(contentsOf: file) == original)
+        #expect(!browser.canUndo)
+    }
+
+    /// Whether the image as shown is 20x40 with red on top.
+    private func topIsRed(_ url: URL) throws -> Bool {
+        let source = try #require(CGImageSourceCreateWithURL(url as CFURL, nil))
+        let options = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 40,
+        ] as CFDictionary
+        let image = try #require(CGImageSourceCreateThumbnailAtIndex(source, 0, options))
+        #expect(image.width == 20 && image.height == 40)
+        var pixel: [UInt8] = [0, 0, 0, 0]
+        let context = try #require(CGContext(
+            data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.draw(image, in: CGRect(x: -10, y: -30, width: 20, height: 40)) // a quarter from the top
+        return pixel[0] > 200 && pixel[2] < 60
+    }
+
+    @Test func `changes made in other apps show in the grid, the tree and the favorites by themselves`() async throws {
+        let fileManager = FileManager.default
+        browser.favorites.add(sub)
+        browser.setExpanded(folder, true)
+        await browser.finishLoading()
+        browser.watch(browser.watchedFolders)
+        defer { browser.watch([]) }
+        try await Task.sleep(for: .milliseconds(500)) // the stream starts in the background
+
+        let away = fileManager.temporaryDirectory.appending(path: "GrosViewTests-\(UUID().uuidString)")
+        try fileManager.moveItem(at: sub, to: away)
+        try fileManager.removeItem(at: folder.appending(path: "a.jpg"))
+        #expect(await eventually { names == ["b.jpg", "c.jpg"] })
+        #expect(await eventually { browser.subfolders[folder.path]?.isEmpty == true })
+        #expect(await eventually { !browser.visibleFavorites.contains { $0.lastPathComponent == "sub" } })
+        #expect(browser.favorites.contains(sub), "the shortcut stays saved")
+
+        try fileManager.moveItem(at: away, to: sub)
+        #expect(await eventually { names == ["sub", "b.jpg", "c.jpg"] })
+        #expect(await eventually { browser.visibleFavorites.contains { $0.lastPathComponent == "sub" } })
+    }
+
+    @Test func `when the folder shown is deleted elsewhere, the closest one above shows`() async throws {
+        let deep = sub.appending(path: "inner/deep")
+        try FileManager.default.createDirectory(at: deep, withIntermediateDirectories: true)
+        browser.open(deep)
+        try FileManager.default.removeItem(at: sub)
+        await browser.refreshInBackground()
+        await browser.finishLoading()
+        #expect(browser.folder?.lastPathComponent == folder.lastPathComponent)
+    }
+
+    @Test func `a refresh during deletions never brings back files on their way to the Trash`() async {
+        browser.setSelection([url("a.jpg").path, url("b.jpg").path])
+        let refresh = Task { await browser.refreshInBackground() }
+        let delete = Task { await browser.deleteSelected() }
+        await refresh.value
+        #expect(names == ["sub", "c.jpg"])
+        await delete.value
+        await browser.undo()
+        #expect(names == ["sub", "a.jpg", "b.jpg", "c.jpg"])
+    }
+}
+
+extension BrowserTests {
+    @Test func `the home folder and its standard folders are never copied and emptied`() {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        #expect(Browser.isSystemFolder(home))
+        #expect(Browser.isSystemFolder(home.appending(path: "Movies", directoryHint: .isDirectory)))
+        #expect(!Browser.isSystemFolder(home.appending(path: "Movies/Viaje")))
+        #expect(!Browser.isSystemFolder(folder))
+    }
+
+    @Test func `copying a folder into the Trash keeps its content and leaves nothing behind`() throws {
+        try Data("keep".utf8).write(to: sub.appending(path: "keep.txt"))
+        let trashed = try Browser.copyIntoTrashFolder(sub)
+        defer { try? FileManager.default.removeItem(at: trashed) }
+        #expect(try Data(contentsOf: trashed.appending(path: "keep.txt")) == Data("keep".utf8))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["a.jpg", "b.jpg", "c.jpg"])
+    }
+}
+
+extension BrowserTests {
+    @Test func `a move shows its progress from the drop to the end, counts what failed, and goes away`() async throws {
+        try Data("keep".utf8).write(to: sub.appending(path: "a.jpg"))
+        browser.setSelection([url("a.jpg").path, url("b.jpg").path])
+        let first = Task { await browser.transfer(browser.plannedMoves([url("a.jpg")], into: sub)) }
+        let second = Task { await browser.transfer([FileMove(from: folder.appending(path: "c.jpg"), to: sub.appending(path: "c.jpg"))]) }
+        #expect(await eventually { browser.transferProgress != nil })
+        #expect(browser.transferProgress?.place == "sub")
+        await first.value
+        await second.value
+        let end = try #require(browser.transferProgress)
+        #expect(end.isFinished && end.fraction == 1)
+        #expect(end.total == 3, "a drop made meanwhile joins the count")
+        #expect(end.succeeded == 2, "a.jpg was taken")
+        #expect(await eventually { browser.transferProgress == nil })
+    }
+}
+
+extension BrowserTests {
+    @Test func `only files in cloud folders are dragged as a copy, with their name and content`() throws {
+        let cloud = URL(filePath: "/Users/me/Library/CloudStorage/Dropbox/Fotos/a.jpg")
+        #expect(DragCopies.needsCopy(FileItem(url: cloud, isFolder: false)))
+        #expect(!DragCopies.needsCopy(FileItem(url: cloud, isFolder: true)))
+        #expect(!DragCopies.needsCopy(FileItem(url: URL(filePath: "/Users/me/Desktop/a.jpg"), isFolder: false)))
+
+        let file = folder.appending(path: "a.jpg")
+        try Data("photo".utf8).write(to: file)
+        let copy = try DragCopies.make(file)
+        defer { try? FileManager.default.removeItem(at: copy.deletingLastPathComponent()) }
+        #expect(copy.lastPathComponent == "a.jpg")
+        #expect(try Data(contentsOf: copy) == Data("photo".utf8))
+    }
+
+    @Test func `a move by another app trashes only the originals whose copy it took`() async throws {
+        let taken = try DragCopies.make(url("a.jpg")), left = try DragCopies.make(url("b.jpg"))
+        defer { for copy in [taken, left] { try? FileManager.default.removeItem(at: copy.deletingLastPathComponent()) } }
+        try FileManager.default.removeItem(at: taken)
+        let finish = Task { await browser.finishMove([(browser.items[1], taken), (browser.items[2], left)]) }
+        #expect(await eventually { names == ["sub", "b.jpg", "c.jpg"] })
+        try? await Task.sleep(for: .milliseconds(700))
+        #expect(exists("b.jpg") && !exists("a.jpg"))
+        await browser.undo()
+        #expect(exists("a.jpg"))
+        finish.cancel()
+    }
+}

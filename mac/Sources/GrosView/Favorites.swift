@@ -51,6 +51,19 @@ final class Favorites {
         save()
     }
 
+    /// Points favorites at folders moved or renamed in the app, and at what is inside them.
+    func follow(_ moves: [FileMove]) {
+        let updated = urls.map { url in
+            for move in moves where url.path == move.from.path || url.path.hasPrefix(move.from.path + "/") {
+                return URL(filePath: move.to.path + url.path.dropFirst(move.from.path.count), directoryHint: .isDirectory)
+            }
+            return url
+        }
+        guard updated != urls else { return }
+        urls = updated
+        save()
+    }
+
     private func index(of url: URL) -> Int? {
         urls.firstIndex { $0.path == url.path }
     }

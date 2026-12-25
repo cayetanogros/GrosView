@@ -25,7 +25,10 @@ struct GridView: View {
     private static let selectionSpace = "selectionArea"
     @State private var marquee: CGRect?
     @State private var marqueeBase: Set<String> = []
-    @State private var dragStartedOnItem: Bool?
+    /// Where the drag being tracked started, and whether on an item. A file drag ends outside
+    /// SwiftUI without `onEnded`, so a new start is what tells a new drag.
+    @State private var dragStart: CGPoint?
+    @State private var dragStartedOnItem = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -75,6 +78,11 @@ struct GridView: View {
         .focused($focused)
         .simultaneousGesture(TapGesture().onEnded { focused = true })
         .onAppear { focused = true }
+        // Cloud files get downloaded while selected, to be ready for a drag to another app.
+        .task(id: browser.selection) {
+            try? await Task.sleep(for: .seconds(0.4))
+            if !Task.isCancelled { await DragCopies.prepare(browser.items.filter(browser.isSelected)) }
+        }
         .overlay {
             if browser.items.isEmpty {
                 ContentUnavailableView("Carpeta vacía", systemImage: "folder")
@@ -124,10 +132,13 @@ struct GridView: View {
         content
             .id(item.id)
             .contentShape(.rect)
-            .draggable(item.url) {
-                DragPreview(item: item, count: browser.isSelected(item) ? browser.selection.count : 1)
-            }
-            .modifier(FolderDropTarget(folder: item.isFolder ? item.target : nil, browser: browser, cornerRadius: mode == .list ? 4 : 10))
+            .modifier(FolderDropTarget(
+                folder: item.isFolder ? item.target : nil, browser: browser,
+                cornerRadius: mode == .list ? 4 : 10, draggedItem: item.url
+            ))
+            .simultaneousGesture(DragGesture(minimumDistance: 4).onChanged { _ in
+                FileDrag.begin(browser.targets(of: item)) { browser.dragEnded($0) }
+            })
             .gesture(TapGesture(count: 2).onEnded { browser.openItem(at: index) })
             .simultaneousGesture(TapGesture().onEnded {
                 let flags = NSEvent.modifierFlags
@@ -148,6 +159,8 @@ struct GridView: View {
                     OpenWithMenu(url: item.url)
                 }
                 Divider()
+                ItemEditMenu(browser: browser, item: item)
+                Divider()
                 Button("Mostrar en Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
             }
     }
@@ -157,13 +170,15 @@ struct GridView: View {
     private func marqueeGesture(_ layout: Layout) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.selectionSpace))
             .onChanged { drag in
-                if dragStartedOnItem == nil {
+                if dragStart != drag.startLocation {
+                    dragStart = drag.startLocation
+                    marquee = nil
                     // Drags that start on an item drag the file out; they are not a rubber band.
                     dragStartedOnItem = layout.index(at: drag.startLocation, count: browser.items.count) != nil
                     let additive = NSEvent.modifierFlags.contains(.command) || browser.multiSelectMode
                     marqueeBase = additive ? browser.selection : []
                 }
-                guard dragStartedOnItem == false,
+                guard !dragStartedOnItem,
                       abs(drag.translation.width) > 3 || abs(drag.translation.height) > 3
                 else { return }
                 let rect = CGRect(
@@ -177,10 +192,10 @@ struct GridView: View {
                 browser.setSelection(marqueeBase.union(touched))
             }
             .onEnded { _ in
-                if dragStartedOnItem == false, marquee == nil, !NSEvent.modifierFlags.contains(.command) {
+                if !dragStartedOnItem, marquee == nil, !NSEvent.modifierFlags.contains(.command) {
                     browser.clearSelection()
                 }
-                dragStartedOnItem = nil
+                dragStart = nil
                 marquee = nil
             }
     }
@@ -284,26 +299,23 @@ struct GridView: View {
     }
 }
 
-/// What follows the pointer while dragging: the item, and how many go with it, as in Finder.
-private struct DragPreview: View {
+/// Rotate, rename and delete. On a selected item, rotate and delete act on the whole selection.
+/// A separate view, so the selection is only read when the menu is shown.
+private struct ItemEditMenu: View {
+    let browser: Browser
     let item: FileItem
-    let count: Int
 
     var body: some View {
-        ThumbnailImage(item: item, side: 64)
-            .overlay(alignment: .topTrailing) {
-                if count > 1 {
-                    Text("\(count)")
-                        .font(.caption.bold())
-                        .monospacedDigit()
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1)
-                        .background(.red, in: .capsule)
-                        .offset(x: 6, y: -6)
-                }
-            }
-            .padding(8)
+        let targets = browser.targets(of: item)
+        if !item.isFolder, Crop.canCrop(item.url) {
+            Button("Girar a la izquierda") { Task { await browser.rotate(targets, clockwise: false) } }
+            Button("Girar a la derecha") { Task { await browser.rotate(targets, clockwise: true) } }
+            Divider()
+        }
+        Button("Renombrar…") { browser.promptRename(item) }
+        Button(targets.count > 1 ? "Mover \(targets.count) elementos a la papelera" : "Mover a la papelera", role: .destructive) {
+            Task { await browser.delete(targets) }
+        }
     }
 }
 

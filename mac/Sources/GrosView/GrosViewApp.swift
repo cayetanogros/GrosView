@@ -70,6 +70,12 @@ struct ContentView: View {
             GridView(browser: browser)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
         }
+        .overlay {
+            if let progress = browser.transferProgress {
+                TransferPanel(progress: progress).transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: browser.transferProgress?.id)
         .navigationTitle(browser.folder.map(Locations.name(for:)) ?? "GrosView")
         // Room left beside the Nueva carpeta and Multiselección buttons and the toolbar's margins.
         .modifier(PathToolbar(browser: browser, maxWidth: max(detailWidth - 260, 120)))
@@ -112,9 +118,23 @@ struct ContentView: View {
         } message: {
             Text("Se creará en \(browser.folder.map(Locations.name(for:)) ?? "").")
         }
+        .alert("Renombrar", isPresented: renaming) {
+            TextField("Nombre", text: Binding(get: { browser.newName }, set: { browser.newName = $0 }))
+            Button("Renombrar") {
+                // Read now: closing the prompt clears them.
+                if let item = browser.renaming {
+                    let name = browser.newName
+                    Task { await browser.rename(item, to: name) }
+                }
+            }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Nuevo nombre para \(browser.renaming?.name ?? "").")
+        }
         .sheet(isPresented: Binding(get: { !permissionsReviewed }, set: { permissionsReviewed = !$0 })) {
             PermissionsView { permissionsReviewed = true }
         }
+        .task { await DragCopies.removeOld() }
         // Home folder, listed once the window is up so a slow listing can't keep it from showing.
         .task {
             #if !DEMO
@@ -125,8 +145,10 @@ struct ContentView: View {
         }
         // Back from another app (e.g. after editing an image in Preview): pick up its changes.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { await browser.refreshInBackground() }
+            browser.refreshAll()
         }
+        // Changes made in Finder or any other app show at once, without coming back to this one.
+        .onChange(of: browser.watchedFolders, initial: true) { _, folders in browser.watch(folders) }
     }
 
     private var multiSelectMode: Binding<Bool> {
@@ -135,6 +157,10 @@ struct ContentView: View {
 
     private var namingFolder: Binding<Bool> {
         Binding(get: { browser.newFolderName != nil }, set: { if !$0 { browser.newFolderName = nil } })
+    }
+
+    private var renaming: Binding<Bool> {
+        Binding(get: { browser.renaming != nil }, set: { if !$0 { browser.cancelRename() } })
     }
 
     private var newFolderName: Binding<String> {

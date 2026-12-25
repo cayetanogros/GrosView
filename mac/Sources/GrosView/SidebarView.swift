@@ -12,7 +12,7 @@ struct SidebarView: View {
     @State private var selectedRow: SidebarRowID?
 
     var body: some View {
-        let favorites = tree(browser.favorites.urls, .favorites)
+        let favorites = tree(browser.visibleFavorites, .favorites)
         let placeRows = tree(places, .places)
         ScrollViewReader { proxy in
             List(selection: selection) {
@@ -24,12 +24,12 @@ struct SidebarView: View {
                     // Offsets count rows; favorites are the top-level ones.
                     .onMove { source, destination in
                         browser.favorites.move(
-                            fromOffsets: IndexSet(source.map { SidebarRow.rootIndex(at: $0, in: favorites) }),
-                            toOffset: SidebarRow.rootIndex(at: destination, in: favorites)
+                            fromOffsets: IndexSet(source.map { browser.favoriteIndex(visible: SidebarRow.rootIndex(at: $0, in: favorites)) }),
+                            toOffset: browser.favoriteIndex(visible: SidebarRow.rootIndex(at: destination, in: favorites))
                         )
                     }
                     .dropDestination(for: URL.self) { urls, offset in
-                        let index = SidebarRow.rootIndex(at: offset, in: favorites)
+                        let index = browser.favoriteIndex(visible: SidebarRow.rootIndex(at: offset, in: favorites))
                         // Reversed so several folders keep their order at the drop point.
                         for url in urls.reversed() { browser.favorites.add(url, at: index) }
                     }
@@ -52,7 +52,7 @@ struct SidebarView: View {
                 SidebarRowID.row(
                     for: $0,
                     current: selectedRow,
-                    favorites: browser.favorites.urls.map(\.path),
+                    favorites: browser.visibleFavorites.map(\.path),
                     places: places.map(\.path)
                 )
             }
@@ -60,9 +60,11 @@ struct SidebarView: View {
         }
         .task { places = await Locations.places() }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { _ in
+            browser.refreshAll()
             Task { places = await Locations.places() }
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) { _ in
+            browser.refreshAll()
             Task { places = await Locations.places() }
         }
     }
@@ -245,24 +247,36 @@ private struct FolderRow: View {
         .tag(row.id)
     }
 
-    /// Chevron that expands and collapses the row. Hidden once the folder is known to have
-    /// no subfolders.
-    @ViewBuilder
+    /// Chevron that expands and collapses the row. It takes clicks in the full height of the row
+    /// and up to the folder icon: a near miss would open the folder instead. Hidden once the
+    /// folder is known to have no subfolders, but still there, so a second click does not open it.
     private var disclosure: some View {
-        if isExpanded, browser.subfolders[row.id.path]?.isEmpty ?? false {
-            Color.clear.frame(width: SidebarRow.indent)
-        } else {
-            Button(isExpanded ? "Contraer" : "Expandir", systemImage: "chevron.right") {
-                setExpanded(!isExpanded)
-            }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.plain)
-            .font(.system(size: 9, weight: .bold))
-            .foregroundStyle(.secondary)
-            .rotationEffect(.degrees(isExpanded ? 90 : 0))
-            .frame(width: SidebarRow.indent)
+        let isEmpty = isExpanded && browser.subfolders[row.id.path]?.isEmpty ?? false
+        return Button {
+            if !isEmpty { setExpanded(!isExpanded) }
+        } label: {
+            Image(systemName: "chevron.right")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(.secondary)
+                .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                .opacity(isEmpty ? 0 : 1)
+                .frame(width: SidebarRow.indent)
+                .frame(maxHeight: .infinity)
+                .padding(.leading, Self.chevronMargin.leading)
+                .padding(.trailing, Self.chevronMargin.trailing)
+                .contentShape(.rect)
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isExpanded ? "Contraer" : "Expandir")
+        .accessibilityHidden(isEmpty)
+        // The margins only take clicks; the layout stays that of the chevron's column.
+        .padding(.leading, -Self.chevronMargin.leading)
+        .padding(.trailing, -Self.chevronMargin.trailing)
+        // Above the label, which its margin overlaps.
+        .zIndex(1)
     }
+
+    private static let chevronMargin = (leading: CGFloat(8), trailing: CGFloat(6))
 
     private var isExpanded: Bool {
         browser.isExpanded(row.url)
@@ -346,6 +360,9 @@ struct FolderDropTarget: ViewModifier {
     let folder: URL?
     let browser: Browser
     var cornerRadius: CGFloat = 8
+    /// The grid item this is, if any: one being dragged takes no drops, so letting go where the
+    /// drag started does not move the rest of the selection into it.
+    var draggedItem: URL?
     /// Runs when a drag rests on the folder for a moment.
     var onLinger: (() -> Void)?
     @State private var isTargeted = false
@@ -355,7 +372,7 @@ struct FolderDropTarget: ViewModifier {
         if let folder {
             content
                 // A delegate, not `dropDestination`: only it can say "move", which drops the + from the pointer.
-                .onDrop(of: [.fileURL], delegate: FolderDropDelegate(folder: folder, browser: browser, isTargeted: $isTargeted))
+                .onDrop(of: [.fileURL], delegate: FolderDropDelegate(folder: folder, browser: browser, draggedItem: draggedItem, isTargeted: $isTargeted))
                 .overlay {
                     if isTargeted {
                         let shape = RoundedRectangle(cornerRadius: cornerRadius)
@@ -378,15 +395,17 @@ struct FolderDropTarget: ViewModifier {
 private struct FolderDropDelegate: DropDelegate {
     let folder: URL
     let browser: Browser
+    let draggedItem: URL?
     @Binding var isTargeted: Bool
 
-    /// Cmd held: copy. Otherwise move.
+    /// Cmd or Option (as in Finder) held: copy. Otherwise move.
     private static var copying: Bool {
-        NSEvent.modifierFlags.contains(.command)
+        !NSEvent.modifierFlags.isDisjoint(with: [.command, .option])
     }
 
     func validateDrop(info: DropInfo) -> Bool {
-        info.hasItemsConforming(to: [.fileURL])
+        if let draggedItem, FileDrag.urls.contains(draggedItem) { return false }
+        return info.hasItemsConforming(to: [.fileURL])
     }
 
     func dropEntered(info: DropInfo) {
@@ -404,6 +423,13 @@ private struct FolderDropDelegate: DropDelegate {
     func performDrop(info: DropInfo) -> Bool {
         isTargeted = false
         let copying = Self.copying
+        // A drag from the grid: its files are known, whatever the drop hands over.
+        let dragged = FileDrag.urls
+        if !dragged.isEmpty {
+            FileDrag.droppedInside = true
+            Task { await browser.transfer(browser.plannedMoves(dragged, into: folder), copying: copying) }
+            return true
+        }
         let providers = info.itemProviders(for: [.fileURL])
         Task {
             var urls: [URL] = []

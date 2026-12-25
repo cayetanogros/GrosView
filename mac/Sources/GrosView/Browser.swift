@@ -12,6 +12,24 @@ struct FileMove: Equatable {
     let to: URL
 }
 
+/// How a move or copy is going, for the panel shown over the window. Drops made while another
+/// one runs join it, so the count covers everything still to do.
+struct TransferProgress: Equatable {
+    enum Kind { case move, copy, putBack }
+
+    let id = UUID()
+    var kind: Kind
+    /// Name of the folder the items go to.
+    var place: String
+    var total: Int
+    /// Items dealt with, whether they went or not.
+    var processed = 0
+    var succeeded = 0
+
+    var isFinished: Bool { processed == total }
+    var fraction: Double { Double(processed) / Double(total) }
+}
+
 nonisolated struct FileItem: Identifiable, Hashable, Sendable {
     let url: URL
     let isFolder: Bool
@@ -26,6 +44,7 @@ nonisolated struct FileItem: Identifiable, Hashable, Sendable {
     var isImage: Bool { UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true }
     /// Video or audio, played in the viewer.
     var isPlayable: Bool { UTType(filenameExtension: url.pathExtension)?.conforms(to: .audiovisualContent) == true }
+    var type: UTType { UTType(filenameExtension: url.pathExtension) ?? .data }
     /// Where the item really lives: the link target for links, the item itself otherwise.
     var target: URL { isLink ? url.resolvingSymlinksInPath() : url }
 }
@@ -40,19 +59,26 @@ final class Browser {
         let trashed: URL
         /// Position in the folder before the deletion.
         let index: Int
+        let isFolder: Bool
+    }
+
+    /// An image overwritten in place; `backup` holds the original.
+    private struct EditedImage {
+        let url: URL
+        let backup: URL
     }
 
     /// Undoable changes, newest last. Cmd+Z reverts them in reverse order.
     private enum Change {
         /// One backspace: every file it trashed comes back with one undo.
         case trashed([TrashedFile])
-        /// One drop: every item it moved goes back with one undo.
+        /// One drop or rename: every item it moved goes back with one undo.
         case moved([FileMove])
         /// One Cmd drop: every copy it made goes to the Trash with one undo.
         case copied([FileMove])
         case unfavorited(URL, index: Int)
-        /// The image was overwritten by a crop; `backup` holds the original.
-        case cropped(URL, backup: URL)
+        /// One crop or rotation: every image it overwrote gets its original back with one undo.
+        case edited([EditedImage])
         case createdFolder(URL)
     }
 
@@ -75,8 +101,13 @@ final class Browser {
     /// Columns the grid currently shows; up/down move by this many items.
     var columns = 1
     var errorMessage: String?
+    /// Move or copy under way, or just finished. Nil when there is nothing to show.
+    private(set) var transferProgress: TransferProgress?
     /// Name typed for a new folder; set while the name prompt is shown.
     var newFolderName: String?
+    /// Item being renamed and the name typed for it; set while the name prompt is shown.
+    private(set) var renaming: FileItem?
+    var newName = ""
 
     private(set) var expanded: Set<String> = []
     private(set) var subfolders: [String: [URL]] = [:]
@@ -90,9 +121,21 @@ final class Browser {
     private var fileQueue: Task<Void, Never>?
     /// Folder listing started from the UI; a newer one cancels it. Kept so tests can wait for it.
     private var navigation: Task<Void, Never>?
-    /// Sidebar subfolder listings still running.
-    private var expansions: [Task<Void, Never>] = []
+    /// Sidebar subfolder listings still running, by folder; a newer one replaces the older.
+    private var expansions: [String: Task<Void, Never>] = [:]
     private var pendingFileJobs = 0
+    /// Goes up with every change made here to the files or the list. A background listing that
+    /// started before one is out of date and is read again.
+    private var revision = 0
+    /// Favorites whose folder is not on disk now. They stay saved and come back with the folder
+    /// (an external disk, a deletion undone).
+    private var missingFavorites: Set<String> = []
+    /// Folders changed on disk and not read again yet.
+    private var changedFolders: Set<String> = []
+    private var diskRefresh: Task<Void, Never>?
+    @ObservationIgnored private lazy var watcher = FolderWatcher { [weak self] changed in
+        Task { @MainActor in self?.diskChanged(changed) }
+    }
 
     init(favorites: Favorites = Favorites()) {
         self.favorites = favorites
@@ -154,18 +197,120 @@ final class Browser {
         await navigation?.value
         while !expansions.isEmpty {
             let running = expansions
-            expansions = []
-            for task in running { await task.value }
+            for (path, task) in running {
+                await task.value
+                if expansions[path] == task { expansions[path] = nil }
+            }
         }
     }
 
-    /// Like `refresh`, but lists the folder off the main thread (back from another app).
+    /// Like `refresh`, but lists the folder off the main thread (changes made in other apps).
+    /// If the folder is gone, shows the closest one above it that is still there.
     func refreshInBackground() async {
-        guard let folder, let fresh = try? await Self.readContents(of: folder), folder == self.folder else { return }
-        apply(fresh)
+        while let folder {
+            // Files on their way to the Trash already left the list: wait, or they would show again.
+            await fileQueue?.value
+            let started = revision
+            let fresh = try? await Self.readContents(of: folder)
+            let ancestor = fresh == nil ? await Self.closestAncestor(ofMissing: folder) : nil
+            guard folder == self.folder else { return }
+            guard started == revision else { continue }
+            if let fresh {
+                apply(fresh)
+            } else if let ancestor {
+                go(to: ancestor)
+            }
+            return
+        }
+    }
+
+    /// Nil when the folder is still on disk (it could not be read for another reason).
+    @concurrent
+    private static func closestAncestor(ofMissing folder: URL) async -> URL? {
+        guard isMissing(folder.path) else { return nil }
+        var ancestor = folder.deletingLastPathComponent()
+        while ancestor.path != "/", isMissing(ancestor.path) { ancestor.deleteLastPathComponent() }
+        return ancestor
+    }
+
+    /// Only when the disk says it does not exist: no permission or no answer is not missing.
+    private nonisolated static func isMissing(_ path: String) -> Bool {
+        var info = stat()
+        return stat(path, &info) != 0 && (errno == ENOENT || errno == ENOTDIR)
+    }
+
+    // MARK: Changes on disk
+
+    /// Folders whose changes show on screen: the current one, the expanded ones and the favorites.
+    /// The folders above the current one and the favorites count too, since deleting or renaming
+    /// a folder is a change in its parent.
+    var watchedFolders: Set<String> {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        var paths = expanded
+        for url in favorites.urls + (folder.map { [$0] } ?? []) {
+            var url = url
+            paths.insert(url.path)
+            while url.path != home, url.pathComponents.count > 2 {
+                url.deleteLastPathComponent()
+                paths.insert(url.path)
+            }
+        }
+        return paths
+    }
+
+    func watch(_ folders: Set<String>) {
+        watcher.watch(folders)
+    }
+
+    /// Reads everything on screen again: back from another app, or a disk came or went.
+    /// Covers what the watcher cannot see, such as changes made on a network disk by others.
+    func refreshAll() {
+        diskChanged(watchedFolders)
+    }
+
+    /// One pass at a time; changes that arrive meanwhile go together in the next.
+    private func diskChanged(_ paths: Set<String>) {
+        changedFolders.formUnion(paths)
+        guard diskRefresh == nil else { return }
+        diskRefresh = Task {
+            while !changedFolders.isEmpty {
+                let changed = changedFolders
+                changedFolders = []
+                await updateMissingFavorites()
+                let reloads = expanded.intersection(changed).map { loadSubfolders(of: URL(filePath: $0)) }
+                for reload in reloads { await reload.value }
+                if let folder, changed.contains(where: { folder.path == $0 || folder.path.hasPrefix($0 == "/" ? $0 : $0 + "/") }) {
+                    await refreshInBackground()
+                }
+            }
+            diskRefresh = nil
+        }
+    }
+
+    /// The favorites whose folder exists, for the sidebar.
+    var visibleFavorites: [URL] {
+        favorites.urls.filter { !missingFavorites.contains($0.path) }
+    }
+
+    /// Turns a position among the visible favorites into one in the whole list.
+    func favoriteIndex(visible index: Int) -> Int {
+        let visible = visibleFavorites
+        guard visible.indices.contains(index) else { return favorites.urls.count }
+        return favorites.urls.firstIndex(of: visible[index]) ?? favorites.urls.count
+    }
+
+    private func updateMissingFavorites() async {
+        let missing = await Self.missing(among: favorites.urls.map(\.path))
+        if missing != missingFavorites { missingFavorites = missing }
+    }
+
+    @concurrent
+    private static func missing(among paths: [String]) async -> Set<String> {
+        Set(paths.filter(isMissing))
     }
 
     private func show(_ url: URL, _ contents: [FileItem]) {
+        revision += 1
         items = contents
         folder = url
         isViewing = false
@@ -177,6 +322,7 @@ final class Browser {
     /// in Preview, files added or removed), keeping the selection on the items still there.
     func refresh() {
         guard let folder, let fresh = try? Self.contents(of: folder) else { return }
+        revision += 1
         apply(fresh)
     }
 
@@ -188,7 +334,10 @@ final class Browser {
         selection.formIntersection(fresh.map(\.id))
         selectedIndex = fresh.firstIndex { $0.id == focusedID } ?? fresh.indices.first { selection.contains(fresh[$0].id) }
         anchorIndex = selectedIndex
-        if selectedItem == nil { isViewing = false }
+        if selectedItem == nil {
+            isViewing = false
+            isCropping = false
+        }
     }
 
     /// Opens a subfolder of the current folder and reveals it in the sidebar.
@@ -328,6 +477,11 @@ final class Browser {
         anchorIndex = anchor
     }
 
+    /// What a menu opened on `item` acts on: the whole selection when it is part of it, as in Finder.
+    func targets(of item: FileItem) -> [FileItem] {
+        isSelected(item) ? items.filter(isSelected) : [item]
+    }
+
     // MARK: Viewer
 
     /// Opens the focused file full screen; the selection narrows to it.
@@ -373,12 +527,40 @@ final class Browser {
         do {
             let backup = try Self.backup(of: item.url)
             try await Crop.apply(rect, to: item.url)
-            history.append(.cropped(item.url, backup: backup))
+            history.append(.edited([EditedImage(url: item.url, backup: backup)]))
         } catch {
             fail(error)
             return
         }
         refresh()
+    }
+
+    /// Turns images a quarter turn, overwriting them; one undo brings all the originals back.
+    /// Items that are not images this app can write are left out.
+    func rotate(_ targets: [FileItem], clockwise: Bool) async {
+        let images = targets.filter { !$0.isFolder && Crop.canCrop($0.url) }
+        guard !images.isEmpty else { return }
+        await enqueue {
+            var edited: [EditedImage] = []
+            var failed: [String] = []
+            for image in images {
+                do {
+                    let backup = try Self.backup(of: image.url)
+                    try await Crop.rotate(image.url, clockwise: clockwise)
+                    edited.append(EditedImage(url: image.url, backup: backup))
+                } catch {
+                    logger.error("rotate failed: \(errorCodes(error), privacy: .public)")
+                    failed.append(image.name)
+                }
+            }
+            if !edited.isEmpty { self.history.append(.edited(edited)) }
+            self.refresh()
+            if failed.count == 1 {
+                self.showNotice("No se pudo girar \(failed[0]).")
+            } else if failed.count > 1 {
+                self.showNotice("No se pudieron girar \(failed.count) imágenes.")
+            }
+        }
     }
 
     private static func backup(of url: URL) throws -> URL {
@@ -389,30 +571,49 @@ final class Browser {
         return copy
     }
 
-    private func uncrop(_ url: URL, backup: URL) {
-        do {
-            _ = try FileManager.default.replaceItemAt(url, withItemAt: backup)
-        } catch {
-            fail(error)
-            return
+    private func revert(_ images: [EditedImage]) {
+        var reverted: [URL] = []
+        for image in images {
+            do {
+                _ = try FileManager.default.replaceItemAt(image.url, withItemAt: image.backup)
+                reverted.append(image.url)
+            } catch {
+                fail(error)
+            }
         }
-        if url.deletingLastPathComponent().path == folder?.path { refresh() } else { open(url.deletingLastPathComponent()) }
-        if let index = items.firstIndex(where: { $0.id == url.path }) { select(index) }
+        guard let parent = reverted.first?.deletingLastPathComponent() else { return }
+        if parent.path == folder?.path { refresh() } else { open(parent) }
+        setSelection(Set(reverted.map(\.path)))
     }
 
     // MARK: Delete and undo
 
     /// Moves the selected files to the Trash; in the viewer, only the one shown.
-    /// Folders are never deleted. The grid and the viewer move on at once and the moves run
-    /// one after another in the background, so deleting goes as fast as the keys are pressed.
+    /// The key never deletes folders; only the context menu does (see `delete`).
     func deleteSelected() async {
-        let targets = items.enumerated()
+        await delete(items.enumerated()
             .filter { index, item in !item.isFolder && (isViewing ? index == selectedIndex : selection.contains(item.id)) }
+            .map(\.element))
+    }
+
+    /// Moves items, folders included, to the Trash. The grid and the viewer move on at once and
+    /// the moves run one after another in the background, so deleting goes as fast as the keys are pressed.
+    func delete(_ doomed: [FileItem]) async {
+        let removed = Set(doomed.map(\.id))
+        let targets = items.enumerated()
+            .filter { removed.contains($0.element.id) }
             .map { (index: $0.offset, item: $0.element) }
         guard let firstIndex = targets.first?.index else { return }
 
-        let removed = Set(targets.map(\.item.id))
+        let focusedID = selectedItem?.id
         items.removeAll { removed.contains($0.id) }
+        if let focusedID, selection.isDisjoint(with: removed) {
+            // Deleted from the menu without being selected: the selection stays as it was.
+            selectedIndex = items.firstIndex { $0.id == focusedID }
+            anchorIndex = selectedIndex
+            await enqueue { await self.moveToTrash(targets) }
+            return
+        }
         selection.subtract(removed)
         // Every item before `firstIndex` is still there, so it is a valid start for both searches.
         if isViewing, let next = fileIndex(from: firstIndex, forward: true) ?? fileIndex(from: firstIndex - 1, forward: false) {
@@ -429,6 +630,7 @@ final class Browser {
     /// undo history in the order they were made.
     private func enqueue(_ job: @escaping @MainActor () async -> Void) async {
         pendingFileJobs += 1
+        revision += 1
         let previous = fileQueue
         let task = Task {
             await previous?.value
@@ -445,7 +647,7 @@ final class Browser {
         for (index, item) in targets {
             do {
                 if let location = try await Self.trash(item.url) {
-                    trashed.append(TrashedFile(original: item.url, trashed: location, index: index))
+                    trashed.append(TrashedFile(original: item.url, trashed: location, index: index, isFolder: item.isFolder))
                 }
             } catch {
                 logger.error("trash gave up: \(errorCodes(error), privacy: .public)")
@@ -453,6 +655,7 @@ final class Browser {
             }
         }
         if !trashed.isEmpty { history.append(.trashed(trashed)) }
+        if targets.contains(where: \.item.isFolder) { reloadTree() }
         guard !failed.isEmpty else { return }
         // Whatever could not be moved is still on disk: show it again, and say so without
         // stopping the person (no alert), so deleting can go on at full speed.
@@ -562,7 +765,7 @@ final class Browser {
     /// is only deleted once the copy is complete, so the item is never lost. Fails if `destination`
     /// exists, or if the original cannot be deleted (checked first, so nothing is copied for nothing).
     private nonisolated static func copyThenRemove(_ url: URL, to destination: URL) throws {
-        guard FileManager.default.isDeletableFile(atPath: url.path) else {
+        guard FileManager.default.isDeletableFile(atPath: url.path), !isSystemFolder(url) else {
             throw CocoaError(.fileWriteNoPermission)
         }
         let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
@@ -580,16 +783,44 @@ final class Browser {
                 copyError = error
                 return
             }
+            var doomed = deletable
+            if isFolder {
+                // Deleting a folder starts with its content, so one macOS protects would end up
+                // empty. Renaming it is refused as a whole: find out that way, with it intact.
+                doomed = deletable.deletingLastPathComponent()
+                    .appending(path: ".\(deletable.lastPathComponent)-\(UUID().uuidString)", directoryHint: .isDirectory)
+                do {
+                    try FileManager.default.moveItem(at: deletable, to: doomed)
+                } catch {
+                    try? FileManager.default.removeItem(at: destination)
+                    copyError = error
+                    return
+                }
+            }
             do {
-                try FileManager.default.removeItem(at: deletable)
+                try FileManager.default.removeItem(at: doomed)
             } catch {
-                // A file that fails to delete is still whole: drop the copy, so it is not left twice.
-                // A folder can lose part of its content before failing: keep the complete copy.
-                if !isFolder { try? FileManager.default.removeItem(at: destination) }
+                if isFolder {
+                    // It can have lost part of its content: keep the complete copy, and put
+                    // what is left back under its name.
+                    try? FileManager.default.moveItem(at: doomed, to: deletable)
+                } else {
+                    // A file that fails to delete is still whole: drop the copy, so it is not left twice.
+                    try? FileManager.default.removeItem(at: destination)
+                }
                 copyError = error
             }
         }
         if let error = coordinationError ?? copyError { throw error }
+    }
+
+    /// The home folder and the ones macOS keeps in it (Movies, Pictures, Desktop...). It refuses
+    /// to move them, but not to delete their content.
+    nonisolated static func isSystemFolder(_ url: URL) -> Bool {
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL
+        let names = ["Applications", "Desktop", "Documents", "Downloads", "Library", "Movies", "Music", "Pictures", "Public"]
+        let path = url.standardizedFileURL.path
+        return path == home.path || names.contains { path == home.appending(path: $0).path }
     }
 
     /// Runs `place` with "photo.jpg", then "photo 2.jpg", "photo 3.jpg"... in the Trash, as Finder
@@ -635,11 +866,12 @@ final class Browser {
         #endif
     }
 
-    /// Reverts the most recent deletion (all its files), drop, favorite removal or crop.
+    /// Reverts the most recent deletion (all its files), drop, rename, favorite removal, crop or rotation.
     /// Waits for Trash moves and drops still running, so it always undoes the last thing done.
     func undo() async {
         await fileQueue?.value
         guard !isCropping, let last = history.popLast() else { return }
+        defer { revision += 1 }
         switch last {
         case let .trashed(files):
             restore(files)
@@ -651,8 +883,8 @@ final class Browser {
             favorites.add(url, at: index)
         case let .createdFolder(url):
             await removeCreatedFolder(url)
-        case let .cropped(url, backup):
-            uncrop(url, backup: backup)
+        case let .edited(images):
+            revert(images)
         }
     }
 
@@ -681,12 +913,13 @@ final class Browser {
             }
         }
         guard let first = restored.first else { return }
+        if restored.contains(where: \.isFolder) { reloadTree() }
         let parent = first.original.deletingLastPathComponent()
         if parent.path == folder?.path {
             // Ascending: each index is a position in the list as it was before the deletion.
             for file in restored.sorted(by: { $0.index < $1.index }) {
                 let modified = try? file.original.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-                items.insert(FileItem(url: file.original, isFolder: false, modified: modified), at: min(file.index, items.count))
+                items.insert(FileItem(url: file.original, isFolder: file.isFolder, modified: modified), at: min(file.index, items.count))
             }
         } else {
             open(parent)
@@ -694,11 +927,39 @@ final class Browser {
         setSelection(Set(restored.map(\.original.path)))
     }
 
+    // MARK: Drags to other apps
+
+    /// After a drag from the grid ends.
+    func dragEnded(_ outcome: FileDrag.Outcome) {
+        refreshAll()
+        if !outcome.notDownloaded.isEmpty {
+            let count = outcome.notDownloaded.count
+            showNotice(count == 1
+                ? "\(outcome.notDownloaded[0].name) se está descargando de la nube; vuelve a arrastrarlo en un momento."
+                : "\(count) archivos se están descargando de la nube; vuelve a arrastrarlos en un momento.")
+            Task { await DragCopies.prepare(outcome.notDownloaded) }
+        }
+        if outcome.moved { Task { await finishMove(outcome.copies) } }
+    }
+
+    /// Finder moved the copies it was given: their originals go to the Trash, which completes the
+    /// move and can be undone. An original whose copy is still here was not moved, and stays.
+    func finishMove(_ copies: [(original: FileItem, copy: URL)]) async {
+        var waiting = copies
+        // Finder can go on for a while after the drop.
+        for _ in 0..<20 where !waiting.isEmpty {
+            let gone = waiting.filter { !FileManager.default.fileExists(atPath: $0.copy.path) }
+            waiting.removeAll { pair in gone.contains { $0.copy == pair.copy } }
+            if !gone.isEmpty { await delete(gone.map(\.original)) }
+            if !waiting.isEmpty { try? await Task.sleep(for: .milliseconds(500)) }
+        }
+    }
+
     // MARK: Move and copy
 
     /// What dropping `dropped` on the folder `destination` moves (or copies). Dragging one of the selected
-    /// items carries the whole selection, as in Finder. Empty when the drop makes no sense:
-    /// everything is already there, or a folder would go into itself or one of its subfolders.
+    /// items carries the whole selection, as in Finder. Leaves out what makes no sense to move:
+    /// items already there, and a folder dropped into itself or one of its subfolders.
     func plannedMoves(_ dropped: [URL], into destination: URL) -> [FileMove] {
         let selected = items.filter { selection.contains($0.id) }.map(\.url)
         let selectedPaths = Set(selected.map(\.path))
@@ -709,7 +970,7 @@ final class Browser {
             // The parent is resolved, not the item: a link moves as itself.
             let parent = source.deletingLastPathComponent().resolvingSymlinksInPath()
             let resolved = parent.appending(path: source.lastPathComponent).path
-            if target.path == resolved || target.path.hasPrefix(resolved + "/") { return [] }
+            if target.path == resolved || target.path.hasPrefix(resolved + "/") { continue }
             guard parent.path != target.path else { continue }
             moves.append(FileMove(from: source, to: target.appending(path: source.lastPathComponent)))
         }
@@ -720,14 +981,44 @@ final class Browser {
     /// running. Nothing is replaced: an item whose name is taken at the destination stays, with a notice.
     func transfer(_ moves: [FileMove], copying: Bool = false) async {
         guard !moves.isEmpty else { return }
+        beginProgress(copying ? .copy : .move, moves)
         await enqueue { await self.perform(moves, copying: copying) }
+    }
+
+    /// Shown from the drop itself, even while it waits for earlier work.
+    private func beginProgress(_ kind: TransferProgress.Kind, _ moves: [FileMove]) {
+        if let current = transferProgress, !current.isFinished {
+            transferProgress?.total += moves.count
+        } else {
+            transferProgress = TransferProgress(kind: kind, place: Self.place(of: moves), total: moves.count)
+        }
+    }
+
+    private static func place(of moves: [FileMove]) -> String {
+        moves.first.map { Locations.name(for: $0.to.deletingLastPathComponent()) } ?? ""
+    }
+
+    /// Counts one item. The finished panel stays for a moment, so quick moves are seen too.
+    private func advanceProgress(succeeded: Bool) {
+        transferProgress?.processed += 1
+        if succeeded { transferProgress?.succeeded += 1 }
+        guard let finished = transferProgress, finished.isFinished else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            // Not if another drop joined or replaced it meanwhile.
+            if transferProgress == finished { transferProgress = nil }
+        }
     }
 
     private func perform(_ moves: [FileMove], copying: Bool) async {
         var done: [FileMove] = []
         var taken: [String] = []
         var failed: [String] = []
+        transferProgress?.kind = copying ? .copy : .move
+        transferProgress?.place = Self.place(of: moves)
         for move in moves {
+            let doneBefore = done.count
+            defer { advanceProgress(succeeded: done.count > doneBefore) }
             do {
                 try await Self.relocate(move.from, to: move.to, copying: copying)
                 done.append(move)
@@ -739,9 +1030,10 @@ final class Browser {
             }
         }
         if !done.isEmpty { history.append(copying ? .copied(done) : .moved(done)) }
+        if !copying { favorites.follow(done) }
         refresh()
         reloadTree()
-        let place = moves.first.map { Locations.name(for: $0.to.deletingLastPathComponent()) } ?? ""
+        let place = Self.place(of: moves)
         let (done1, verb) = copying ? ("copiado", "copiar") : ("movido", "mover")
         if taken.count == 1 {
             showNotice("Ya hay un elemento llamado \(taken[0]) en \(place); no se ha \(done1).")
@@ -771,7 +1063,10 @@ final class Browser {
     /// Puts the items of a drop back where they were, and shows them there, selected.
     private func moveBack(_ moves: [FileMove]) async {
         var restored: [URL] = []
+        beginProgress(.putBack, moves.map { FileMove(from: $0.to, to: $0.from) })
         for move in moves {
+            let restoredBefore = restored.count
+            defer { advanceProgress(succeeded: restored.count > restoredBefore) }
             do {
                 try await Self.relocate(move.to, to: move.from)
                 restored.append(move.from)
@@ -780,6 +1075,7 @@ final class Browser {
                 showNotice("No se pudo devolver \(move.from.lastPathComponent) a su carpeta.")
             }
         }
+        favorites.follow(moves.filter { restored.contains($0.from) }.map { FileMove(from: $0.to, to: $0.from) })
         reloadTree()
         guard let parent = restored.first?.deletingLastPathComponent() else { return }
         if parent.path == folder?.path { refresh() } else { open(parent) }
@@ -790,7 +1086,10 @@ final class Browser {
     /// (Dropbox) gets a copy instead, and only then is the original deleted.
     @concurrent
     private static func relocate(_ url: URL, to destination: URL, copying: Bool = false) async throws {
-        guard !FileManager.default.fileExists(atPath: destination.path) else {
+        // The disk ignores case: "Foto.jpg" is taken by the "foto.jpg" being renamed. If it is
+        // another file after all, the move itself fails.
+        let sameName = url.path.compare(destination.path, options: .caseInsensitive) == .orderedSame
+        guard sameName || !FileManager.default.fileExists(atPath: destination.path) else {
             throw CocoaError(.fileWriteFileExists)
         }
         if copying {
@@ -802,6 +1101,58 @@ final class Browser {
         } catch where !isNameTaken(error) {
             logger.notice("move failed, copying: \(errorCodes(error), privacy: .public)")
             try copyThenRemove(url, to: destination)
+        }
+    }
+
+    // MARK: Rename
+
+    /// Opens the name prompt for an item.
+    func promptRename(_ item: FileItem) {
+        newName = Self.editableName(of: item)
+        renaming = item
+    }
+
+    func cancelRename() {
+        renaming = nil
+    }
+
+    /// The name without its extension, which renaming keeps; folders have none.
+    private static func editableName(of item: FileItem) -> String {
+        item.isFolder ? item.name : (item.name as NSString).deletingPathExtension
+    }
+
+    /// Renames an item, keeping its extension. Nothing is replaced: a name in use or not valid
+    /// gets a notice instead.
+    func rename(_ item: FileItem, to newName: String) async {
+        let typed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard typed != Self.editableName(of: item) else { return }
+        guard !typed.isEmpty, !typed.contains("/") else {
+            showNotice("El nombre \(newName) no es válido.")
+            return
+        }
+        guard !typed.hasPrefix(".") else {
+            showNotice("Un nombre que empieza por punto ocultaría el elemento.")
+            return
+        }
+        let pathExtension = item.isFolder ? "" : item.url.pathExtension
+        let name = pathExtension.isEmpty ? typed : "\(typed).\(pathExtension)"
+        let move = FileMove(from: item.url, to: item.url.deletingLastPathComponent().appending(path: name))
+        await enqueue {
+            do {
+                try await Self.relocate(move.from, to: move.to)
+            } catch where Self.isNameTaken(error) {
+                self.showNotice("Ya hay un elemento llamado \(name) en esta carpeta.")
+                return
+            } catch {
+                logger.error("rename gave up: \(errorCodes(error), privacy: .public)")
+                self.showNotice("No se pudo cambiar el nombre de \(item.name).")
+                return
+            }
+            self.history.append(.moved([move]))
+            self.favorites.follow([move])
+            self.refresh()
+            if item.isFolder { self.reloadTree() }
+            if let index = self.items.firstIndex(where: { $0.id == move.to.path }) { self.select(index) }
         }
     }
 
@@ -913,11 +1264,18 @@ final class Browser {
     }
 
     /// Lists a folder's subfolders for the sidebar, off the main thread.
-    private func loadSubfolders(of url: URL) {
-        expansions.append(Task {
+    @discardableResult
+    private func loadSubfolders(of url: URL) -> Task<Void, Never> {
+        let path = url.path
+        expansions[path]?.cancel()
+        let task = Task {
             let folders = (try? await Self.readContents(of: url))?.filter(\.isFolder).map(\.url) ?? []
-            subfolders[url.path] = folders
-        })
+            guard !Task.isCancelled else { return }
+            if subfolders[path] != folders { subfolders[path] = folders }
+            expansions[path] = nil
+        }
+        expansions[path] = task
+        return task
     }
 
     // MARK: Helpers
